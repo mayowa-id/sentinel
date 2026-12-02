@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: sentinel-api
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+  datasource:
+    url: ${SENTINEL_JDBC_URL}
+    username: ${SENTINEL_DB_USER}
+    password: ${SENTINEL_DB_PASSWORD}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+sentinel:
+  github:
+    webhook-secret: ${SENTINEL_GITHUB_WEBHOOK_SECRET:}
+    client-id: ${SENTINEL_GITHUB_CLIENT_ID:}
+    client-secret: ${SENTINEL_GITHUB_CLIENT_SECRET:}
+    callback-url: ${SENTINEL_GITHUB_CALLBACK_URL:}
+server:
+  servlet:
+    session:
+      cookie:
+        same-site: lax
+        http-only: true
+        secure: ${SENTINEL_SESSION_COOKIE_SECURE:false}

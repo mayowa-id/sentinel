@@ -1,0 +1,38 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #0e141a;
+  color: #edf4f7;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+header {
+  padding: 1rem clamp(1rem, 5vw, 4rem);
+  border-bottom: 1px solid #344553;
+  color: #abecd4;
+  font-weight: 700;
+}
+
+main {
+  width: min(100% - 2rem, 68rem);
+  margin: 3rem auto;
+}
+
+section {
+  padding: clamp(1rem, 4vw, 2.5rem);
+  border: 1px solid #344553;
+  border-radius: 0.75rem;
+  background: #17212b;
+}
+
+h2 {
+  margin: 0;
+}
+
+p {
+  margin-bottom: 0;
+  color: #b7c8d4;
+}
