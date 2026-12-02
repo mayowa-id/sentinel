@@ -1,0 +1,109 @@
+package com.sentinelci.github;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.sentinelci.github.GitHubOnboardingClient.Connection;
+import com.sentinelci.github.GitHubOnboardingClient.GrantedRepository;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.util.UriComponentsBuilder;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+class GitHubOnboardingIntegrationTest {
+    private static final long INSTALLATION = 15001;
+
+    @Autowired
+    private MockMvc mvc;
+    @Autowired
+    private JdbcTemplate jdbc;
+    @MockitoBean
+    private GitHubOnboardingClient github;
+
+    @BeforeEach
+    void configureGitHub() {
+        when(github.clientId()).thenReturn("fixture-client");
+        when(github.callback()).thenReturn("http://localhost:8080/api/v1/github/callback");
+    }
+
+    @Test
+    void connectsWorkspaceAndUpdatesGrantsOnResync() throws Exception {
+        when(github.verifyAndFetch(eq(INSTALLATION), eq("code"), anyString()))
+                .thenReturn(connection(List.of(new GrantedRepository(101, "sample/api", true))))
+                .thenReturn(connection(List.of(new GrantedRepository(102, "sample/web", false))));
+        var first = start();
+        complete(first).andExpect(status().isOk())
+                .andExpect(jsonPath("$.account").value("sample"))
+                .andExpect(jsonPath("$.repositoryCount").value(1));
+        complete(first).andExpect(status().isBadRequest());
+        complete(start()).andExpect(status().isOk());
+
+        assertThat(jdbc.queryForList("""
+                select r.github_full_name from repository r join github_installation i on i.id = r.installation_id
+                where i.github_installation_id = ? and r.github_accessible order by r.github_full_name
+                """, String.class, INSTALLATION)).containsExactly("sample/web");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from organization o join membership m on o.id = m.organization_id
+                where o.github_account_id = 1234 and m.role = 'owner'
+                """, Long.class)).isEqualTo(1L);
+    }
+
+    @Test
+    void rejectsCallbackFromAnotherSessionBeforeExchangingCode() throws Exception {
+        var pending = start();
+        mvc.perform(get(GitHubOnboardingController.CALLBACK).param("code", "code")
+                .param("state", pending.state())).andExpect(status().isBadRequest());
+        verify(github, never()).verifyAndFetch(eq(INSTALLATION), anyString(), anyString());
+    }
+
+    @Test
+    void deniedInstallationDoesNotCreateAWorkspace() throws Exception {
+        when(github.verifyAndFetch(eq(INSTALLATION), anyString(), anyString()))
+                .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
+        complete(start()).andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("select count(*) from github_installation where github_installation_id = ?",
+                Long.class, INSTALLATION)).isZero();
+    }
+
+    private Pending start() throws Exception {
+        var result = mvc.perform(get(GitHubOnboardingController.START)
+                .param("installationId", Long.toString(INSTALLATION))).andExpect(status().isFound()).andReturn();
+        var url = UriComponentsBuilder.fromUriString(result.getResponse().getRedirectedUrl()).build();
+        assertThat(url.getHost()).isEqualTo("github.com");
+        assertThat(url.getQueryParams().getFirst("code_challenge_method")).isEqualTo("S256");
+        return new Pending((MockHttpSession) result.getRequest().getSession(false),
+                url.getQueryParams().getFirst("state"));
+    }
+
+    private ResultActions complete(Pending pending) throws Exception {
+        return mvc.perform(get(GitHubOnboardingController.CALLBACK).session(pending.session())
+                .param("code", "code").param("state", pending.state()));
+    }
+
+    private static Connection connection(List<GrantedRepository> repositories) {
+        return new Connection(1234, 1234, "sample", INSTALLATION, repositories);
+    }
+
+    private record Pending(MockHttpSession session, String state) {}
+}

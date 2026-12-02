@@ -15,3 +15,13 @@ management:
 sentinel:
   github:
     webhook-secret: ${SENTINEL_GITHUB_WEBHOOK_SECRET:}
+    client-id: ${SENTINEL_GITHUB_CLIENT_ID:}
+    client-secret: ${SENTINEL_GITHUB_CLIENT_SECRET:}
+    callback-url: ${SENTINEL_GITHUB_CALLBACK_URL:}
+server:
+  servlet:
+    session:
+      cookie:
+        same-site: lax
+        http-only: true
+        secure: ${SENTINEL_SESSION_COOKIE_SECURE:false}

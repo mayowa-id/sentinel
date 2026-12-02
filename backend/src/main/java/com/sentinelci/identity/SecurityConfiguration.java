@@ -1,5 +1,6 @@
 package com.sentinelci.identity;
 
+import com.sentinelci.github.GitHubOnboardingController;
 import com.sentinelci.github.GitHubWebhookController;
 import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
 import org.springframework.boot.actuate.health.HealthEndpoint;
@@ -21,6 +22,8 @@ class SecurityConfiguration {
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
                         .requestMatchers(webhook).permitAll()
+                        .requestMatchers(HttpMethod.GET, GitHubOnboardingController.START,
+                                GitHubOnboardingController.CALLBACK).permitAll()
                         .anyRequest().denyAll())
                 .build();
     }

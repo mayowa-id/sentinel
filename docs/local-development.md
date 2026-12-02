@@ -38,4 +38,18 @@ For a database already initialized by the published MikroORM foundation, back it
 
 Set `SENTINEL_GITHUB_WEBHOOK_SECRET` in the API environment to the same secret configured for the GitHub App. Without it, the endpoint returns 503. Configure GitHub to send JSON to `POST /api/v1/webhooks/github` over HTTPS and subscribe to workflow run events. Requests are limited to 1 MiB.
 
-A verified completed workflow run stores a minimal delivery record and a pending ingestion job in one transaction. Replaying the delivery ID leaves one job. The backend integration tests use a fixture secret and PostgreSQL. Repository onboarding and job consumption are subsequent slices.
+A verified completed workflow run stores a minimal delivery record and a pending ingestion job in one transaction. Replaying the delivery ID leaves one job. The backend integration tests use a fixture secret and PostgreSQL. Workflow job consumption is a subsequent slice.
+
+## GitHub App onboarding
+
+Register a private GitHub App and install it on a test account. Leave **Request user authorization (OAuth) during installation** off for this manual onboarding flow. Grant read access to Actions, Contents and Pull requests. Metadata read is included by GitHub. For organization installations also grant Members read so Sentinel can verify the owner's role. Set an authorization callback URL such as `http://localhost:8080/api/v1/github/callback`, then pass the matching URL, the App client ID, and its client secret to the API.
+
+```powershell
+$env:SENTINEL_GITHUB_CALLBACK_URL = 'http://localhost:8080/api/v1/github/callback'
+$env:SENTINEL_GITHUB_CLIENT_ID = '<GitHub App client ID>'
+# Supply SENTINEL_GITHUB_CLIENT_SECRET through your local secret environment.
+```
+
+Start the API and open `http://localhost:8080/api/v1/github/onboarding?installationId=<installation-id>` in a browser. Use the installation ID from the App installation settings. After GitHub authorization the callback returns the Sentinel workspace ID and synced repository count. Repeat the flow to refresh granted repositories. The OAuth challenge lives in the API session for ten minutes and the access token is used only during the callback. For HTTPS set `SENTINEL_SESSION_COOKIE_SECURE=true`.
+
+This slice verifies installation ownership and syncs repository metadata. Dashboard sign-in, automatic grant reconciliation and workflow history ingestion are separate work.
