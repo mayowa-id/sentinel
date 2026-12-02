@@ -39,11 +39,11 @@ flowchart TB
     Publisher --> Adapter
 ```
 
-Use a Java 21 Spring Boot modular monolith with Maven, Spring MVC, Spring Security, Actuator, explicit SQL via Spring JDBC and PostgreSQL. A separate Node.js package applies MikroORM migrations before the Java application starts. The HTTP API and background worker are profiles of the same artifact. A PostgreSQL-backed durable queue gives atomic receipt and enqueue. Add Redis for demonstrated cache or coordination needs. Use Next.js App Router with TypeScript, a locked npm dependency tree, and typed contracts. [Spring Boot compatibility](https://docs.spring.io/spring-boot/3.5/system-requirements.html) · [Next.js runtime requirements](https://nextjs.org/docs/app/getting-started/installation) · [MikroORM migrations](https://mikro-orm.io/docs/migrations)
+Use a Java 21 Spring Boot modular monolith with Maven, Spring MVC, Spring Security, Actuator, explicit SQL via Spring JDBC, PostgreSQL and Flyway. Spring Boot applies versioned SQL migrations at startup. The HTTP API and background worker are profiles of the same artifact. A PostgreSQL-backed durable queue gives atomic receipt and enqueue. Add Redis for demonstrated cache or coordination needs. Use Next.js App Router with TypeScript, a locked npm dependency tree, and typed contracts. [Spring Boot compatibility](https://docs.spring.io/spring-boot/3.5/system-requirements.html) · [Next.js runtime requirements](https://nextjs.org/docs/app/getting-started/installation)
 
 | Path | Ownership |
 | --- | --- |
-| `backend/` | Java application, MikroORM migrations in `migrations/sql`, unit and integration tests |
+| `backend/` | Java application, Flyway migrations in `src/main/resources/db/migration`, unit and integration tests |
 | `frontend/` | `src/app` routes, feature components, typed API client and frontend tests |
 | `infra/` | Docker Compose, container definitions and deployment templates as needed |
 | `docs/` | Blueprint, API contract, dev setup, benchmark methodology and operational runbooks |
@@ -237,7 +237,7 @@ Each stage records the commands run, demo result and open blockers in its review
 | Stage | Depends on | Deliverable and verification gate |
 | --- | --- | --- |
 | 0. Blueprint and layout | Product brief | Review MVP boundaries, eight diagrams, staged gates and initial directory layout. |
-| 1. Foundation | 0 | Spring API health, Next.js shell, local PostgreSQL and MikroORM migrations, closed-by-default access, tenant schema and CI. A clean clone starts locally, applies migrations, serves the health route and dashboard, passes build/lint/tests and rejects cross-tenant relational writes in PostgreSQL integration tests. |
+| 1. Foundation | 0 | Spring API health, Next.js shell, local PostgreSQL and Flyway migrations, closed-by-default access, tenant schema and CI. A clean clone starts locally, applies migrations, serves the health route and dashboard, passes build/lint/tests and rejects cross-tenant relational writes in PostgreSQL integration tests. |
 | 2. GitHub ingestion | 1 | Private test App onboarding, repository sync, signed durable events and attempt-specific history. Demonstrate one real repository connection, a run with jobs/steps, duplicate replay, invalid signature rejection, a rerun and retry recovery after a simulated rate limit. |
 | 3. Performance and recommendations | 2 | Show history, measurable metrics, DAGs and at least one explainable advisory recommendation. Verify known critical paths, malformed or incomplete graph behavior, metric provenance and deterministic results on fixtures. |
 | 4. Security analysis and policy | 2 | Static workflow rules, isolated OSV adapter, finding lifecycle and policy versions. Verify positive/negative fixtures, unsupported coverage, timeout handling, result redaction and mandatory policy inheritance. |

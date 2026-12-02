@@ -2,13 +2,10 @@
 
 Install Java 21, Maven 3.9, Node.js 22 with npm, and Docker with Compose.
 
-From the repository root in PowerShell, start PostgreSQL and apply the schema.
+From the repository root in PowerShell, start PostgreSQL.
 
 ```powershell
 docker compose -f infra/compose.yaml up -d --wait
-$env:SENTINEL_DATABASE_URL = 'postgresql://sentinel:sentinel-local@127.0.0.1:5432/sentinel'
-npm --prefix backend/migrations ci
-npm --prefix backend/migrations run up
 ```
 
 In the same shell, start the API.
@@ -31,4 +28,14 @@ Open [dashboard](http://localhost:3000) and [API health](http://localhost:8080/a
 
 Run `mvn -f backend/pom.xml verify` with the same JDBC environment and migrated database. Run `npm --prefix frontend run lint` and `npm --prefix frontend run build` for frontend checks.
 
-MikroORM owns schema changes in `backend/migrations/sql`. The Spring application accesses the database through JDBC. Apply migrations before starting the API or running backend tests. Run migrations from a single job per database. The local credentials above are for the Compose database.
+Spring Boot applies Flyway migrations from `backend/src/main/resources/db/migration` before starting the API or its integration tests. JDBC handles application queries. The local credentials above are for the Compose database.
+
+### Existing foundation database
+
+For a database already initialized by the published MikroORM foundation, back it up and verify that its schema matches `V1__foundation.sql` and has no later schema changes. To record that existing schema as Flyway version 1 and apply subsequent migrations on the next API start, set `SPRING_FLYWAY_BASELINE_ON_MIGRATE=true` and `SPRING_FLYWAY_BASELINE_VERSION=1` for that start only. Remove both settings afterward. Fresh databases need neither setting.
+
+## GitHub webhook intake
+
+Set `SENTINEL_GITHUB_WEBHOOK_SECRET` in the API environment to the same secret configured for the GitHub App. Without it, the endpoint returns 503. Configure GitHub to send JSON to `POST /api/v1/webhooks/github` over HTTPS and subscribe to workflow run events. Requests are limited to 1 MiB.
+
+A verified completed workflow run stores a minimal delivery record and a pending ingestion job in one transaction. Replaying the delivery ID leaves one job. The backend integration tests use a fixture secret and PostgreSQL. Repository onboarding and job consumption are subsequent slices.
