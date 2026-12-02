@@ -18,6 +18,8 @@ sentinel:
     client-id: ${SENTINEL_GITHUB_CLIENT_ID:}
     client-secret: ${SENTINEL_GITHUB_CLIENT_SECRET:}
     callback-url: ${SENTINEL_GITHUB_CALLBACK_URL:}
+    worker-enabled: ${SENTINEL_GITHUB_WORKER_ENABLED:false}
+    private-key-file: ${SENTINEL_GITHUB_PRIVATE_KEY_FILE:}
 server:
   servlet:
     session:

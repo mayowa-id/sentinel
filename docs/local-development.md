@@ -52,4 +52,18 @@ $env:SENTINEL_GITHUB_CLIENT_ID = '<GitHub App client ID>'
 
 Start the API and open `http://localhost:8080/api/v1/github/onboarding?installationId=<installation-id>` in a browser. Use the installation ID from the App installation settings. After GitHub authorization the callback returns the Sentinel workspace ID and synced repository count. Repeat the flow to refresh granted repositories. The OAuth challenge lives in the API session for ten minutes and the access token is used only during the callback. For HTTPS set `SENTINEL_SESSION_COOKIE_SECURE=true`.
 
-This slice verifies installation ownership and syncs repository metadata. Dashboard sign-in, automatic grant reconciliation and workflow history ingestion are separate work.
+This slice verifies installation ownership and syncs repository metadata. Dashboard sign-in and automatic grant reconciliation are separate work.
+
+## Workflow ingestion worker
+
+Generate a private key for the same GitHub App. Store it outside the repository. If GitHub provides a PKCS#1 key, convert it to an unencrypted PKCS#8 PEM using OpenSSL and restrict local access to both files.
+
+```powershell
+openssl pkcs8 -topk8 -nocrypt -in github-app.pem -out github-app-pkcs8.pem
+$env:SENTINEL_GITHUB_WORKER_ENABLED = 'true'
+$env:SENTINEL_GITHUB_PRIVATE_KEY_FILE = '<absolute path to github-app-pkcs8.pem>'
+```
+
+Start the API with the existing database and GitHub App environment. The worker consumes verified completed-run deliveries, uses a repository-scoped installation token with Actions read, and imports the exact run attempt, jobs and steps. Trigger a run on the connected test repository and inspect `workflow_run_attempt`, `workflow_run_job` and `workflow_run_step`. Rerun the same workflow and check that both attempt numbers are present.
+
+The queue lives in `github_workflow_ingestion_job`. Its state and failure code show whether a delivery was imported, is waiting to retry, or exhausted retries. Rate-limit responses temporarily pause new claims for the installation. This worker consumes incoming events. Historical backfill and automatic recovery for deliveries GitHub never delivered remain separate work.
