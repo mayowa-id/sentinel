@@ -1,0 +1,52 @@
+name: Foundation CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: sentinel
+          POSTGRES_USER: sentinel
+          POSTGRES_PASSWORD: sentinel-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sentinel -d sentinel"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      SENTINEL_DATABASE_URL: postgresql://sentinel:sentinel-ci@127.0.0.1:5432/sentinel
+      SENTINEL_JDBC_URL: jdbc:postgresql://127.0.0.1:5432/sentinel
+      SENTINEL_DB_USER: sentinel
+      SENTINEL_DB_PASSWORD: sentinel-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - run: npm --prefix backend/migrations ci
+      - run: npm --prefix backend/migrations run up
+      - run: npm --prefix backend/migrations run up
+      - run: mvn -B -f backend/pom.xml verify
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm --prefix frontend ci
+      - run: npm --prefix frontend run lint
+      - run: npm --prefix frontend run build
