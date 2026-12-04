@@ -1,6 +1,8 @@
 package com.sentinelci.github;
 
 import com.sentinelci.github.GitHubOnboardingClient.Connection;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,7 +19,7 @@ class GitHubOnboardingStore {
     }
 
     @Transactional
-    public UUID connect(Connection connection) {
+    public Workspace connect(Connection connection) {
         UUID userId = jdbc.queryForObject("""
                 insert into user_account (id, github_user_id) values (?, ?)
                 on conflict (github_user_id) do update set github_user_id = excluded.github_user_id
@@ -47,17 +49,24 @@ class GitHubOnboardingStore {
         }
 
         jdbc.update("update repository set github_accessible = false where installation_id = ?", installationId);
+        var repositories = new ArrayList<ConnectedRepository>();
         for (var repository : connection.repositories()) {
-            jdbc.update("""
+            UUID repositoryId = jdbc.queryForObject("""
                     insert into repository (id, organization_id, installation_id, github_repository_id,
                         github_full_name, github_private, github_accessible)
                     values (?, ?, ?, ?, ?, ?, true)
                     on conflict (installation_id, github_repository_id) do update
                     set github_full_name = excluded.github_full_name, github_private = excluded.github_private,
                         github_accessible = true
-                    """, UUID.randomUUID(), organizationId, installationId, repository.id(),
+                    returning id
+                    """, UUID.class, UUID.randomUUID(), organizationId, installationId, repository.id(),
                     repository.fullName(), repository.privateRepository());
+            repositories.add(new ConnectedRepository(repositoryId, repository.fullName()));
         }
-        return organizationId;
+        return new Workspace(userId, organizationId, List.copyOf(repositories));
     }
+
+    record Workspace(UUID userId, UUID organizationId, List<ConnectedRepository> repositories) {}
+
+    record ConnectedRepository(UUID id, String fullName) {}
 }

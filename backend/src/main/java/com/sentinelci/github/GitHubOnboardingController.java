@@ -1,6 +1,7 @@
 package com.sentinelci.github;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -10,11 +11,15 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -32,10 +37,13 @@ public class GitHubOnboardingController {
 
     private final GitHubOnboardingClient github;
     private final GitHubOnboardingStore store;
+    private final SecurityContextRepository sessions;
 
-    GitHubOnboardingController(GitHubOnboardingClient github, GitHubOnboardingStore store) {
+    GitHubOnboardingController(GitHubOnboardingClient github, GitHubOnboardingStore store,
+            SecurityContextRepository sessions) {
         this.github = github;
         this.store = store;
+        this.sessions = sessions;
     }
 
     @GetMapping(START)
@@ -60,7 +68,7 @@ public class GitHubOnboardingController {
 
     @GetMapping(CALLBACK)
     ResponseEntity<ConnectedWorkspace> complete(@RequestParam String code, @RequestParam String state,
-            HttpServletRequest request) {
+            HttpServletRequest request, HttpServletResponse response) {
         github.requireConfigured();
         HttpSession session = request.getSession(false);
         if (session == null || code.isBlank() || code.length() > 512 || state.length() != 43) {
@@ -75,10 +83,15 @@ public class GitHubOnboardingController {
         }
 
         var connection = github.verifyAndFetch(pending.installationId(), code, pending.verifier());
-        UUID organizationId = store.connect(connection);
+        var workspace = store.connect(connection);
+        request.changeSessionId();
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                workspace.userId(), null, List.of()));
+        sessions.saveContext(context, request, response);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new ConnectedWorkspace(organizationId, connection.accountLogin(),
-                        connection.repositories().size()));
+                .body(new ConnectedWorkspace(workspace.organizationId(), connection.accountLogin(),
+                        workspace.repositories().size(), workspace.repositories()));
     }
 
     private static String nonce() {
@@ -103,5 +116,6 @@ public class GitHubOnboardingController {
     private record Pending(long installationId, String state, String verifier, Instant expiresAt,
             AtomicBoolean used) {}
 
-    record ConnectedWorkspace(UUID organizationId, String account, int repositoryCount) {}
+    record ConnectedWorkspace(UUID organizationId, String account, int repositoryCount,
+            List<GitHubOnboardingStore.ConnectedRepository> repositories) {}
 }
