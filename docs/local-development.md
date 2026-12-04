@@ -30,6 +30,18 @@ Run `mvn -f backend/pom.xml verify` with the same JDBC environment and migrated 
 
 Spring Boot applies Flyway migrations from `backend/src/main/resources/db/migration` before starting the API or its integration tests. JDBC handles application queries. The local credentials above are for the Compose database.
 
+### WSL setup and port conflicts
+
+Run `java -version` and `mvn -version` inside WSL before starting the API. On Ubuntu or Debian with Java 21 available in the package repositories, install both tools with `sudo apt update && sudo apt install openjdk-21-jdk maven`.
+
+If Docker reports that port `5432` is in use, choose a free host port in the same WSL shell where you will start the API.
+
+```bash
+export SENTINEL_POSTGRES_PORT=55432
+docker compose -f infra/compose.yaml up -d --wait
+export SENTINEL_JDBC_URL="jdbc:postgresql://127.0.0.1:${SENTINEL_POSTGRES_PORT}/sentinel"
+```
+
 ### Existing foundation database
 
 For a database already initialized by the published MikroORM foundation, back it up and verify that its schema matches `V1__foundation.sql` and has no later schema changes. To record that existing schema as Flyway version 1 and apply subsequent migrations on the next API start, set `SPRING_FLYWAY_BASELINE_ON_MIGRATE=true` and `SPRING_FLYWAY_BASELINE_VERSION=1` for that start only. Remove both settings afterward. Fresh databases need neither setting.
@@ -67,3 +79,9 @@ $env:SENTINEL_GITHUB_PRIVATE_KEY_FILE = '<absolute path to github-app-pkcs8.pem>
 Start the API with the existing database and GitHub App environment. The worker consumes verified completed-run deliveries, uses a repository-scoped installation token with Actions read, and imports the exact run attempt, jobs and steps. Trigger a run on the connected test repository and inspect `workflow_run_attempt`, `workflow_run_job` and `workflow_run_step`. Rerun the same workflow and check that both attempt numbers are present.
 
 The queue lives in `github_workflow_ingestion_job`. Its state and failure code show whether a delivery was imported, is waiting to retry, or exhausted retries. Rate-limit responses temporarily pause new claims for the installation. This worker consumes incoming events. Historical backfill and automatic recovery for deliveries GitHub never delivered remain separate work.
+
+## Read workflow history
+
+Complete GitHub onboarding in your browser to start a Sentinel session. The callback returns `organizationId` and a `repositories` array with each repository's Sentinel `id`. In the same browser session, open `http://localhost:8080/api/v1/orgs/<organizationId>/repos/<repositoryId>/runs`. The endpoint returns the latest 20 attempts by default. Use `?limit=1` through `?limit=50` to change that window.
+
+Reruns share a `githubRunId` and have distinct `attempt` values. Job `durationMs` is null when timestamps are missing or reversed. An accessible repository with no imported runs returns an empty array.

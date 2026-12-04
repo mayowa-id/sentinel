@@ -1,0 +1,39 @@
+package com.sentinelci.analytics;
+
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+public class WorkflowHistoryController {
+    public static final String PATH = "/api/v1/orgs/{orgId}/repos/{repoId}/runs";
+    private final WorkflowHistoryStore store;
+
+    WorkflowHistoryController(WorkflowHistoryStore store) {
+        this.store = store;
+    }
+
+    @GetMapping(PATH)
+    ResponseEntity<List<WorkflowHistoryStore.Attempt>> recent(@AuthenticationPrincipal UUID userId,
+            @PathVariable UUID orgId, @PathVariable UUID repoId, @RequestParam(defaultValue = "20") int limit) {
+        if (userId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        if (limit < 1 || limit > 50) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Limit must be between 1 and 50");
+        }
+        var attempts = store.recent(userId, orgId, repoId, limit);
+        if (attempts == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(attempts);
+    }
+}
