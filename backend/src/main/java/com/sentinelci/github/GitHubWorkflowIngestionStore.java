@@ -1,5 +1,8 @@
 package com.sentinelci.github;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sentinelci.analytics.WorkflowCriticalPath;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -11,9 +14,11 @@ import org.springframework.transaction.annotation.Transactional;
 class GitHubWorkflowIngestionStore {
     static final int MAX_ATTEMPTS = 6;
     private final JdbcTemplate jdbc;
+    private final ObjectMapper json;
 
-    GitHubWorkflowIngestionStore(JdbcTemplate jdbc) {
+    GitHubWorkflowIngestionStore(JdbcTemplate jdbc, ObjectMapper json) {
         this.jdbc = jdbc;
+        this.json = json;
     }
 
     @Transactional
@@ -77,13 +82,14 @@ class GitHubWorkflowIngestionStore {
         UUID attemptId = jdbc.query("""
                 insert into workflow_run_attempt
                     (id, repository_id, github_run_id, attempt, github_workflow_id, head_sha, event,
-                        status, conclusion, started_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        status, conclusion, started_at, critical_path)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, cast(? as jsonb))
                 on conflict (repository_id, github_run_id, attempt) do nothing
                 returning id
                 """, rows -> rows.next() ? rows.getObject(1, UUID.class) : null,
                 UUID.randomUUID(), target.id(), work.runId(), work.attempt(), attempt.workflowId(),
-                attempt.headSha(), attempt.event(), attempt.status(), attempt.conclusion(), attempt.startedAt());
+                attempt.headSha(), attempt.event(), attempt.status(), attempt.conclusion(), attempt.startedAt(),
+                serialize(attempt.criticalPath()));
         if (attemptId == null) {
             finish(work, "completed", null, null);
             return;
@@ -106,6 +112,14 @@ class GitHubWorkflowIngestionStore {
             }
         }
         finish(work, "completed", null, null);
+    }
+
+    private String serialize(WorkflowCriticalPath.Result result) {
+        try {
+            return json.writeValueAsString(result);
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalStateException("Could not encode critical path", invalid);
+        }
     }
 
     @Transactional

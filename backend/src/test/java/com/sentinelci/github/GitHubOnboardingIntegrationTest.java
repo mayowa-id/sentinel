@@ -12,7 +12,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.sentinelci.github.GitHubOnboardingClient.Connection;
 import com.sentinelci.github.GitHubOnboardingClient.GrantedRepository;
+import com.sentinelci.analytics.WorkflowHistoryController;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -84,6 +86,64 @@ class GitHubOnboardingIntegrationTest {
         complete(start()).andExpect(status().isForbidden());
         assertThat(jdbc.queryForObject("select count(*) from github_installation where github_installation_id = ?",
                 Long.class, INSTALLATION)).isZero();
+    }
+
+    @Test
+    void onboardingSessionReadsOnlyItsRepositoryHistory() throws Exception {
+        when(github.verifyAndFetch(eq(INSTALLATION), eq("code"), anyString()))
+                .thenReturn(connection(List.of(new GrantedRepository(101, "sample/api", true))));
+        var pending = start();
+        complete(pending).andExpect(status().isOk())
+                .andExpect(jsonPath("$.repositories[0].fullName").value("sample/api"));
+        UUID workspace = jdbc.queryForObject("select id from organization where github_account_id = 1234", UUID.class);
+        UUID repo = jdbc.queryForObject("select id from repository where organization_id = ?", UUID.class, workspace);
+
+        mvc.perform(get(WorkflowHistoryController.PATH, workspace, repo)).andExpect(status().isUnauthorized());
+        mvc.perform(get(WorkflowHistoryController.REPOSITORIES)).andExpect(status().isUnauthorized());
+        mvc.perform(get(WorkflowHistoryController.REPOSITORIES).session(pending.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(repo.toString()))
+                .andExpect(jsonPath("$[0].organizationId").value(workspace.toString()));
+        mvc.perform(get(WorkflowHistoryController.PATH, workspace, repo).session(pending.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+
+        UUID first = addAttempt(repo, 1, "2026-12-02T12:00:00Z");
+        UUID rerun = addAttempt(repo, 2, "2026-12-02T12:03:00Z");
+        addJob(first, "2026-12-02T12:00:00Z", "2026-12-02T12:00:05Z");
+        addJob(rerun, "2026-12-02T12:03:00Z", null);
+        mvc.perform(get(WorkflowHistoryController.PATH, workspace, repo).session(pending.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].githubRunId").value(500))
+                .andExpect(jsonPath("$[0].attempt").value(2))
+                .andExpect(jsonPath("$[0].jobs[0].durationMs").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$[1].githubRunId").value(500))
+                .andExpect(jsonPath("$[1].attempt").value(1))
+                .andExpect(jsonPath("$[1].jobs[0].durationMs").value(5000));
+        mvc.perform(get(WorkflowHistoryController.PATH, workspace, repo).session(pending.session())
+                .param("limit", "1")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+
+        jdbc.update("delete from membership where organization_id = ?", workspace);
+        mvc.perform(get(WorkflowHistoryController.REPOSITORIES).session(pending.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get(WorkflowHistoryController.PATH, workspace, repo).session(pending.session()))
+                .andExpect(status().isNotFound());
+    }
+
+    private UUID addAttempt(UUID repository, int attempt, String started) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                insert into workflow_run_attempt (id, repository_id, github_run_id, attempt, github_workflow_id,
+                    head_sha, event, status, conclusion, started_at)
+                values (?, ?, 500, ?, 90, 'fixture', 'push', 'completed', 'success', cast(? as timestamptz))
+                """, id, repository, attempt, started);
+        return id;
+    }
+
+    private void addJob(UUID attempt, String started, String completed) {
+        jdbc.update("""
+                insert into workflow_run_job (id, attempt_id, github_job_id, name, status, started_at, completed_at)
+                values (?, ?, 11, 'CI', 'completed', cast(? as timestamptz), cast(? as timestamptz))
+                """, UUID.randomUUID(), attempt, started, completed);
     }
 
     private Pending start() throws Exception {

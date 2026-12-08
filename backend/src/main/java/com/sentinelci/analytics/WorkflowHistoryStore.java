@@ -1,0 +1,100 @@
+package com.sentinelci.analytics;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+@Repository
+class WorkflowHistoryStore {
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper json;
+
+    WorkflowHistoryStore(JdbcTemplate jdbc, ObjectMapper json) {
+        this.jdbc = jdbc;
+        this.json = json;
+    }
+
+    List<ConnectedRepository> repositories(UUID userId) {
+        return jdbc.query("""
+                select r.id, r.organization_id, r.github_full_name
+                from membership m join repository r on r.organization_id = m.organization_id
+                where m.user_id = ? and r.github_accessible and r.github_full_name is not null
+                order by lower(r.github_full_name), r.id
+                """, (row, index) -> new ConnectedRepository(row.getObject("id", UUID.class),
+                        row.getObject("organization_id", UUID.class), row.getString("github_full_name")), userId);
+    }
+
+    record ConnectedRepository(UUID id, UUID organizationId, String fullName) {}
+
+    List<Attempt> recent(UUID userId, UUID organizationId, UUID repositoryId, int limit) {
+        return jdbc.query("""
+                with authorized as (
+                    select r.id from repository r join membership m on m.organization_id = r.organization_id
+                    where r.id = ? and r.organization_id = ? and m.user_id = ? and r.github_accessible
+                ), recent as (
+                    select a.* from workflow_run_attempt a join authorized r on r.id = a.repository_id
+                    order by a.started_at desc nulls last, a.id desc limit ?
+                )
+                select a.id as attempt_id, a.github_run_id, a.attempt, a.github_workflow_id,
+                    a.head_sha, a.event, a.status, a.conclusion, a.started_at, a.critical_path,
+                    j.github_job_id, j.name as job_name, j.status as job_status,
+                    j.conclusion as job_conclusion, j.started_at as job_started_at, j.completed_at as job_completed_at
+                from authorized r left join recent a on a.repository_id = r.id
+                left join workflow_run_job j on j.attempt_id = a.id
+                order by a.started_at desc nulls last, a.id desc, j.github_job_id
+                """, rows -> {
+                    if (!rows.next()) {
+                        return null;
+                    }
+                    List<Attempt> attempts = new ArrayList<>();
+                    Attempt current = null;
+                    do {
+                        UUID attemptId = rows.getObject("attempt_id", UUID.class);
+                        if (attemptId == null) {
+                            break;
+                        }
+                        if (current == null || !attemptId.equals(current.id())) {
+                            current = new Attempt(attemptId, rows.getLong("github_run_id"),
+                                    rows.getInt("attempt"), rows.getLong("github_workflow_id"),
+                                    rows.getString("head_sha"), rows.getString("event"), rows.getString("status"),
+                                    rows.getString("conclusion"), rows.getObject("started_at", OffsetDateTime.class),
+                                    criticalPath(rows.getString("critical_path")), new ArrayList<>());
+                            attempts.add(current);
+                        }
+                        Long jobId = rows.getObject("github_job_id", Long.class);
+                        if (jobId != null) {
+                            var start = rows.getObject("job_started_at", OffsetDateTime.class);
+                            var end = rows.getObject("job_completed_at", OffsetDateTime.class);
+                            Long duration = WorkflowCriticalPath.durationMs(start, end);
+                            current.jobs().add(new Job(jobId, rows.getString("job_name"),
+                                    rows.getString("job_status"), rows.getString("job_conclusion"),
+                                    start, end, duration));
+                        }
+                    } while (rows.next());
+                    return attempts;
+                }, repositoryId, organizationId, userId, limit);
+    }
+
+    private WorkflowCriticalPath.Result criticalPath(String value) {
+        if (value == null) {
+            return WorkflowCriticalPath.Result.unavailable("not_collected");
+        }
+        try {
+            return json.readValue(value, WorkflowCriticalPath.Result.class);
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalStateException("Could not read critical path", invalid);
+        }
+    }
+
+    record Attempt(UUID id, long githubRunId, int attempt, long githubWorkflowId, String headSha,
+            String event, String status, String conclusion, OffsetDateTime startedAt,
+            WorkflowCriticalPath.Result criticalPath, List<Job> jobs) {}
+
+    record Job(long githubJobId, String name, String status, String conclusion, OffsetDateTime startedAt,
+            OffsetDateTime completedAt, Long durationMs) {}
+}
