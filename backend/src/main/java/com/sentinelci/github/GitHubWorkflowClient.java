@@ -2,6 +2,7 @@ package com.sentinelci.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sentinelci.analytics.WorkflowCriticalPath;
 import com.sentinelci.github.GitHubWorkflowIngestionStore.RepositoryTarget;
 import com.sentinelci.github.GitHubWorkflowIngestionStore.Work;
 import java.io.IOException;
@@ -69,7 +70,7 @@ class GitHubWorkflowClient {
             throw new Failure("invalid_repository", false, null);
         }
         try {
-            String token = installationToken(work);
+            String token = installationToken(work, "actions");
             JsonNode run = get(token, RUN_PATH, name[0], name[1], work.runId(), work.attempt());
             if (id(run, "id") != work.runId() || id(run, "run_attempt") != work.attempt()
                     || id(run.path("repository"), "id") != work.repositoryId()) {
@@ -79,15 +80,46 @@ class GitHubWorkflowClient {
             if (!"completed".equals(status)) {
                 throw new Failure("github_attempt_pending", true, null);
             }
-            return new Attempt(id(run, "workflow_id"), requiredText(run, "head_sha"), requiredText(run, "event"),
+            String sha = requiredText(run, "head_sha");
+            String event = requiredText(run, "event");
+            var jobs = jobs(token, name, work);
+            return new Attempt(id(run, "workflow_id"), sha, event,
                     status, text(run, "conclusion"), time(run, "run_started_at"),
-                    jobs(token, name, work));
+                    jobs, criticalPath(work, name, run, event, sha, jobs));
         } catch (RestClientResponseException response) {
             throw classify(response);
         } catch (RestClientException unavailable) {
             throw new Failure("github_transport", true, null);
         } catch (DateTimeParseException invalid) {
             throw malformed();
+        }
+    }
+
+    private WorkflowCriticalPath.Result criticalPath(Work work, String[] name, JsonNode run, String event,
+            String sha, List<Job> jobs) {
+        String path = run.path("path").asText("").split("@", 2)[0];
+        if (!(event.equals("push") || event.equals("workflow_dispatch"))
+                || run.path("head_repository").path("id").asLong() != work.repositoryId()
+                || !sha.matches("[a-fA-F0-9]{40}")
+                || !path.matches("\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml")) {
+            return WorkflowCriticalPath.Result.unavailable("unverified_workflow_revision");
+        }
+        try {
+            String token = installationToken(work, "contents");
+            JsonNode file = get(token, "/repos/{owner}/{repo}/contents/" + path + "?ref={sha}",
+                    name[0], name[1], sha);
+            String content = file.path("content").asText("");
+            if (!"file".equals(file.path("type").asText()) || !"base64".equals(file.path("encoding").asText())
+                    || !path.equals(file.path("path").asText()) || content.isBlank() || content.length() > 350_000) {
+                return WorkflowCriticalPath.Result.unavailable("workflow_definition_unavailable");
+            }
+            byte[] definition = Base64.getDecoder().decode(content.replace("\n", "").replace("\r", ""));
+            var timings = jobs.stream().map(job -> new WorkflowCriticalPath.Timing(job.name(),
+                    "skipped".equals(job.conclusion()) ? null
+                            : WorkflowCriticalPath.durationMs(job.startedAt(), job.completedAt()))).toList();
+            return WorkflowCriticalPath.analyze(new String(definition, StandardCharsets.UTF_8), timings);
+        } catch (RestClientException | Failure | IllegalArgumentException unavailable) {
+            return WorkflowCriticalPath.Result.unavailable("workflow_definition_unavailable");
         }
     }
 
@@ -143,11 +175,11 @@ class GitHubWorkflowClient {
         return List.copyOf(steps);
     }
 
-    private String installationToken(Work work) {
+    private String installationToken(Work work, String permission) {
         JsonNode response = http.post().uri(API + "/app/installations/{id}/access_tokens", work.installationId())
                 .headers(headers -> githubHeaders(headers, jwt()))
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("repository_ids", List.of(work.repositoryId()), "permissions", Map.of("actions", "read")))
+                .body(Map.of("repository_ids", List.of(work.repositoryId()), "permissions", Map.of(permission, "read")))
                 .retrieve().body(JsonNode.class);
         return requiredText(response == null ? json.nullNode() : response, "token");
     }
@@ -265,7 +297,7 @@ class GitHubWorkflowClient {
     }
 
     record Attempt(long workflowId, String headSha, String event, String status, String conclusion,
-            OffsetDateTime startedAt, List<Job> jobs) {}
+            OffsetDateTime startedAt, List<Job> jobs, WorkflowCriticalPath.Result criticalPath) {}
 
     record Job(long id, String name, String status, String conclusion, OffsetDateTime startedAt,
             OffsetDateTime completedAt, List<Step> steps) {}

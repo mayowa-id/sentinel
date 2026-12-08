@@ -13,6 +13,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sentinelci.github.GitHubWorkflowIngestionStore.RepositoryTarget;
 import com.sentinelci.github.GitHubWorkflowIngestionStore.Work;
 import java.security.KeyPairGenerator;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -37,16 +39,29 @@ class GitHubWorkflowClientTest {
                 .andRespond(withSuccess("{\"token\":\"fixture-installation-token\"}", MediaType.APPLICATION_JSON));
         server.expect(requestTo(ATTEMPT)).andExpect(header("Authorization", "Bearer fixture-installation-token"))
                 .andRespond(withSuccess("""
-                        {"id":500,"run_attempt":2,"repository":{"id":900},"workflow_id":9,"head_sha":"fixture",
-                        "event":"push","status":"completed","conclusion":"success"}
+                        {"id":500,"run_attempt":2,"repository":{"id":900},"head_repository":{"id":900},
+                        "workflow_id":9,"head_sha":"1234567890123456789012345678901234567890",
+                        "path":".github/workflows/ci.yml","event":"push","status":"completed","conclusion":"success"}
                         """, MediaType.APPLICATION_JSON));
         server.expect(requestTo(ATTEMPT + "/jobs?per_page=100&page=1"))
                 .andRespond(withSuccess("""
                         {"total_count":1,"jobs":[{"id":11,"run_id":500,"name":"CI","status":"completed",
+                        "started_at":"2026-12-02T00:00:00Z","completed_at":"2026-12-02T00:00:02Z",
                         "steps":[{"number":1,"name":"Validate","status":"completed"}]}]}
                         """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://api.github.com/app/installations/700/access_tokens"))
+                .andExpect(content().json("{\"repository_ids\":[900],\"permissions\":{\"contents\":\"read\"}}"))
+                .andRespond(withSuccess("{\"token\":\"fixture-contents-token\"}", MediaType.APPLICATION_JSON));
+        String yaml = Base64.getEncoder().encodeToString("jobs: {ci: {name: CI}}".getBytes(StandardCharsets.UTF_8));
+        server.expect(requestTo("https://api.github.com/repos/sample/api/contents/.github/workflows/ci.yml"
+                + "?ref=1234567890123456789012345678901234567890"))
+                .andExpect(header("Authorization", "Bearer fixture-contents-token"))
+                .andRespond(withSuccess("""
+                        {"type":"file","path":".github/workflows/ci.yml","encoding":"base64","content":"%s"}
+                        """.formatted(yaml), MediaType.APPLICATION_JSON));
         var attempt = client().fetch(work, target);
         assertThat(attempt.workflowId()).isEqualTo(9);
+        assertThat(attempt.criticalPath().durationMs()).isEqualTo(2000L);
         assertThat(attempt.jobs()).singleElement().satisfies(job ->
                 assertThat(job.steps()).singleElement().satisfies(step -> assertThat(step.name()).isEqualTo("Validate")));
         server.verify();

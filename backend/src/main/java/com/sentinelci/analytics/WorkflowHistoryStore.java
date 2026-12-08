@@ -1,6 +1,7 @@
 package com.sentinelci.analytics;
 
-import java.time.Duration;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -11,9 +12,11 @@ import org.springframework.stereotype.Repository;
 @Repository
 class WorkflowHistoryStore {
     private final JdbcTemplate jdbc;
+    private final ObjectMapper json;
 
-    WorkflowHistoryStore(JdbcTemplate jdbc) {
+    WorkflowHistoryStore(JdbcTemplate jdbc, ObjectMapper json) {
         this.jdbc = jdbc;
+        this.json = json;
     }
 
     List<ConnectedRepository> repositories(UUID userId) {
@@ -38,7 +41,7 @@ class WorkflowHistoryStore {
                     order by a.started_at desc nulls last, a.id desc limit ?
                 )
                 select a.id as attempt_id, a.github_run_id, a.attempt, a.github_workflow_id,
-                    a.head_sha, a.event, a.status, a.conclusion, a.started_at,
+                    a.head_sha, a.event, a.status, a.conclusion, a.started_at, a.critical_path,
                     j.github_job_id, j.name as job_name, j.status as job_status,
                     j.conclusion as job_conclusion, j.started_at as job_started_at, j.completed_at as job_completed_at
                 from authorized r left join recent a on a.repository_id = r.id
@@ -60,15 +63,14 @@ class WorkflowHistoryStore {
                                     rows.getInt("attempt"), rows.getLong("github_workflow_id"),
                                     rows.getString("head_sha"), rows.getString("event"), rows.getString("status"),
                                     rows.getString("conclusion"), rows.getObject("started_at", OffsetDateTime.class),
-                                    new ArrayList<>());
+                                    criticalPath(rows.getString("critical_path")), new ArrayList<>());
                             attempts.add(current);
                         }
                         Long jobId = rows.getObject("github_job_id", Long.class);
                         if (jobId != null) {
                             var start = rows.getObject("job_started_at", OffsetDateTime.class);
                             var end = rows.getObject("job_completed_at", OffsetDateTime.class);
-                            Long duration = start == null || end == null || end.isBefore(start)
-                                    ? null : Duration.between(start, end).toMillis();
+                            Long duration = WorkflowCriticalPath.durationMs(start, end);
                             current.jobs().add(new Job(jobId, rows.getString("job_name"),
                                     rows.getString("job_status"), rows.getString("job_conclusion"),
                                     start, end, duration));
@@ -78,8 +80,20 @@ class WorkflowHistoryStore {
                 }, repositoryId, organizationId, userId, limit);
     }
 
+    private WorkflowCriticalPath.Result criticalPath(String value) {
+        if (value == null) {
+            return WorkflowCriticalPath.Result.unavailable("not_collected");
+        }
+        try {
+            return json.readValue(value, WorkflowCriticalPath.Result.class);
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalStateException("Could not read critical path", invalid);
+        }
+    }
+
     record Attempt(UUID id, long githubRunId, int attempt, long githubWorkflowId, String headSha,
-            String event, String status, String conclusion, OffsetDateTime startedAt, List<Job> jobs) {}
+            String event, String status, String conclusion, OffsetDateTime startedAt,
+            WorkflowCriticalPath.Result criticalPath, List<Job> jobs) {}
 
     record Job(long githubJobId, String name, String status, String conclusion, OffsetDateTime startedAt,
             OffsetDateTime completedAt, Long durationMs) {}
