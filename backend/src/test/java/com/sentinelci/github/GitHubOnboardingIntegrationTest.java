@@ -111,6 +111,9 @@ class GitHubOnboardingIntegrationTest {
         UUID rerun = addAttempt(repo, 2, "2026-12-02T12:03:00Z");
         addJob(first, "2026-12-02T12:00:00Z", "2026-12-02T12:00:05Z");
         addJob(rerun, "2026-12-02T12:03:00Z", null);
+        jdbc.update("update workflow_run_attempt set critical_path = cast(? as jsonb) where id = ?", """
+                {"status":"available","durationMs":5000,"jobs":[{"id":"ci","name":"CI","durationMs":5000}]}
+                """, first);
         mvc.perform(get(WorkflowHistoryController.PATH, workspace, repo).session(pending.session()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].githubRunId").value(500))
@@ -118,7 +121,10 @@ class GitHubOnboardingIntegrationTest {
                 .andExpect(jsonPath("$[0].jobs[0].durationMs").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$[1].githubRunId").value(500))
                 .andExpect(jsonPath("$[1].attempt").value(1))
-                .andExpect(jsonPath("$[1].jobs[0].durationMs").value(5000));
+                .andExpect(jsonPath("$[1].jobs[0].durationMs").value(5000))
+                .andExpect(jsonPath("$[0].recommendation").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$[1].recommendation.kind").value("profile_critical_path_job"))
+                .andExpect(jsonPath("$[1].recommendation.observedJobDurationMs").value(5000));
         mvc.perform(get(WorkflowHistoryController.PATH, workspace, repo).session(pending.session())
                 .param("limit", "1")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
 

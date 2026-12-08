@@ -59,11 +59,13 @@ class WorkflowHistoryStore {
                             break;
                         }
                         if (current == null || !attemptId.equals(current.id())) {
+                            var path = criticalPath(rows.getString("critical_path"));
+                            String conclusion = rows.getString("conclusion");
                             current = new Attempt(attemptId, rows.getLong("github_run_id"),
                                     rows.getInt("attempt"), rows.getLong("github_workflow_id"),
                                     rows.getString("head_sha"), rows.getString("event"), rows.getString("status"),
-                                    rows.getString("conclusion"), rows.getObject("started_at", OffsetDateTime.class),
-                                    criticalPath(rows.getString("critical_path")), new ArrayList<>());
+                                    conclusion, rows.getObject("started_at", OffsetDateTime.class),
+                                    path, WorkflowRecommendation.forAttempt(conclusion, path), new ArrayList<>());
                             attempts.add(current);
                         }
                         Long jobId = rows.getObject("github_job_id", Long.class);
@@ -93,7 +95,7 @@ class WorkflowHistoryStore {
 
     record Attempt(UUID id, long githubRunId, int attempt, long githubWorkflowId, String headSha,
             String event, String status, String conclusion, OffsetDateTime startedAt,
-            WorkflowCriticalPath.Result criticalPath, List<Job> jobs) {}
+            WorkflowCriticalPath.Result criticalPath, WorkflowRecommendation recommendation, List<Job> jobs) {}
 
     record Job(long githubJobId, String name, String status, String conclusion, OffsetDateTime startedAt,
             OffsetDateTime completedAt, Long durationMs) {}

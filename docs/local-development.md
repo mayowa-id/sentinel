@@ -97,3 +97,5 @@ Reruns share a `githubRunId` and have distinct `attempt` values. Job `durationMs
 ### Critical path
 
 For newly ingested push and manually dispatched runs, Sentinel can read a same-repository workflow file at the run's commit using Contents read. It matches static job names and weighs declared `needs` dependencies with observed job durations. The dashboard shows the longest dependency chain and its modeled minimum, excluding queueing and other gaps. Older attempts and runs with unverifiable source, matrix jobs, reusable workflows, or incomplete timings show an unavailable result.
+
+Successful attempts with a timed critical path can include a `profile_critical_path_job` recommendation. It identifies the longest job on that path and reports the observed job time and modeled path duration. The recommendation uses one attempt as evidence and asks for comparisons across similar successful runs before making changes.

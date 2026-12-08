@@ -19,6 +19,13 @@ type Attempt = {
   conclusion: string | null;
   startedAt: string | null;
   jobs: Job[];
+  recommendation: {
+    kind: 'profile_critical_path_job';
+    jobId: string;
+    jobName: string;
+    observedJobDurationMs: number;
+    modeledCriticalPathMs: number;
+  } | null;
   criticalPath: {
     status: string;
     reason: string | null;
@@ -129,6 +136,15 @@ function History({ repository }: { repository: Repository }) {
                   ) : <p>{criticalPathReasons[attempt.criticalPath?.reason ?? 'not_collected']
                     ?? 'Unavailable for this attempt.'}</p>}
                 </div>
+                {attempt.recommendation?.kind === 'profile_critical_path_job' && (
+                  <div className="critical-path">
+                    <strong>Recommendation: Profile {attempt.recommendation.jobName}</strong>
+                    <p>This job took {duration(attempt.recommendation.observedJobDurationMs)} on a{' '}
+                      {duration(attempt.recommendation.modeledCriticalPathMs)} modeled critical path.
+                      Compare its step timings across similar successful runs before changing it.
+                      Preserve its checks and dependencies.</p>
+                  </div>
+                )}
                 {attempt.jobs.length ? (
                   <table>
                     <caption>Jobs for run {attempt.githubRunId}, attempt {attempt.attempt}</caption>
