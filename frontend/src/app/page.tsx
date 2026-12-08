@@ -19,6 +19,12 @@ type Attempt = {
   conclusion: string | null;
   startedAt: string | null;
   jobs: Job[];
+  criticalPath: {
+    status: string;
+    reason: string | null;
+    durationMs: number | null;
+    jobs: { id: string; name: string; durationMs: number }[];
+  };
 };
 type Result<T> = { data: T } | { error: number };
 
@@ -45,6 +51,15 @@ function useApi<T>(path: string, revision = 0) {
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
+const criticalPathReasons: Record<string, string> = {
+  not_collected: 'Workflow dependencies were not collected for this attempt.',
+  unverified_workflow_revision: 'Sentinel could not verify the workflow revision.',
+  workflow_definition_unavailable: 'The workflow file could not be read at the run commit.',
+  unsupported_workflow: 'This workflow uses a job configuration Sentinel cannot model yet.',
+  incomplete_job_timings: 'Job timings were missing or ambiguous.',
+  unmatched_jobs: 'The declared jobs could not be matched to this attempt.',
+  invalid_graph: 'The workflow dependencies could not be resolved.',
+};
 
 function duration(value: number | null) {
   return value === null ? 'Unavailable' : `${seconds.format(value / 1000)} s`;
@@ -106,6 +121,14 @@ function History({ repository }: { repository: Repository }) {
                 <span><Status value={attempt.conclusion ?? attempt.status} /></span>
               </summary>
               <div className="jobs">
+                <div className="critical-path">
+                  <strong>Critical path</strong>
+                  {attempt.criticalPath?.status === 'available' ? (
+                    <p>{attempt.criticalPath.jobs.map((job) => job.name).join(' → ')}
+                      {' · '}{duration(attempt.criticalPath.durationMs)} modeled minimum</p>
+                  ) : <p>{criticalPathReasons[attempt.criticalPath?.reason ?? 'not_collected']
+                    ?? 'Unavailable for this attempt.'}</p>}
+                </div>
                 {attempt.jobs.length ? (
                   <table>
                     <caption>Jobs for run {attempt.githubRunId}, attempt {attempt.attempt}</caption>
