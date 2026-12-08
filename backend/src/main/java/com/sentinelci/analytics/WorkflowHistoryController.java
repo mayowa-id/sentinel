@@ -15,10 +15,19 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 public class WorkflowHistoryController {
     public static final String PATH = "/api/v1/orgs/{orgId}/repos/{repoId}/runs";
+    public static final String REPOSITORIES = "/api/v1/repositories";
     private final WorkflowHistoryStore store;
 
     WorkflowHistoryController(WorkflowHistoryStore store) {
         this.store = store;
+    }
+
+    @GetMapping(REPOSITORIES)
+    ResponseEntity<List<WorkflowHistoryStore.ConnectedRepository>> repositories(@AuthenticationPrincipal UUID userId) {
+        if (userId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(store.repositories(userId));
     }
 
     @GetMapping(PATH)

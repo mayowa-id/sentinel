@@ -16,6 +16,18 @@ class WorkflowHistoryStore {
         this.jdbc = jdbc;
     }
 
+    List<ConnectedRepository> repositories(UUID userId) {
+        return jdbc.query("""
+                select r.id, r.organization_id, r.github_full_name
+                from membership m join repository r on r.organization_id = m.organization_id
+                where m.user_id = ? and r.github_accessible and r.github_full_name is not null
+                order by lower(r.github_full_name), r.id
+                """, (row, index) -> new ConnectedRepository(row.getObject("id", UUID.class),
+                        row.getObject("organization_id", UUID.class), row.getString("github_full_name")), userId);
+    }
+
+    record ConnectedRepository(UUID id, UUID organizationId, String fullName) {}
+
     List<Attempt> recent(UUID userId, UUID organizationId, UUID repositoryId, int limit) {
         return jdbc.query("""
                 with authorized as (

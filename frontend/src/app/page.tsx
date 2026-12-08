@@ -1,13 +1,158 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+
+type Repository = { id: string; organizationId: string; fullName: string };
+type Job = {
+  githubJobId: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  durationMs: number | null;
+};
+type Attempt = {
+  id: string;
+  githubRunId: number;
+  attempt: number;
+  event: string;
+  status: string;
+  conclusion: string | null;
+  startedAt: string | null;
+  jobs: Job[];
+};
+type Result<T> = { data: T } | { error: number };
+
+function useApi<T>(path: string, revision = 0) {
+  const [response, setResponse] = useState<{ revision: number; result: Result<T> }>();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const reply = await fetch(path, { signal: controller.signal, cache: 'no-store' });
+        const result: Result<T> = reply.ok ? { data: await reply.json() } : { error: reply.status };
+        if (!controller.signal.aborted) setResponse({ revision, result });
+      } catch {
+        if (!controller.signal.aborted) setResponse({ revision, result: { error: 0 } });
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [path, revision]);
+
+  return response?.revision === revision ? response.result : undefined;
+}
+
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
+
+function duration(value: number | null) {
+  return value === null ? 'Unavailable' : `${seconds.format(value / 1000)} s`;
+}
+
+function Status({ value }: { value: string }) {
+  return <span className="status" data-value={value}>{value.replaceAll('_', ' ')}</span>;
+}
+
+function Connect() {
+  return (
+    <section className="panel empty">
+      <h2>Connect a GitHub installation</h2>
+      <p>Use the numeric ID from your GitHub App installation settings.</p>
+      <form action="/api/v1/github/onboarding">
+        <label htmlFor="installation">Installation ID</label>
+        <div className="form-row">
+          <input id="installation" name="installationId" inputMode="numeric" pattern="[0-9]+" required />
+          <button type="submit">Authorize on GitHub</button>
+        </div>
+      </form>
+      <p>After approval, return to this dashboard in the same browser.</p>
+    </section>
+  );
+}
+
+function History({ repository }: { repository: Repository }) {
+  const [revision, refresh] = useState(0);
+  const result = useApi<Attempt[]>(
+    `/api/v1/orgs/${repository.organizationId}/repos/${repository.id}/runs`, revision,
+  );
+
+  return (
+    <section className="panel history" aria-labelledby="runs-title">
+      <div className="section-header">
+        <div><h2 id="runs-title">Recent runs</h2><p>{repository.fullName} · Latest 20 attempts</p></div>
+        <button type="button" onClick={() => refresh((value) => value + 1)}>Refresh</button>
+      </div>
+      {!result && <p role="status" className="message">Loading workflow runs…</p>}
+      {result && 'error' in result && (
+        <p role="alert" className="message">{result.error === 401
+          ? 'Your session expired. Reload the dashboard to reconnect.'
+          : 'Workflow history could not be loaded. Refresh to try again.'}</p>
+      )}
+      {result && 'data' in result && (result.data.length ? (
+        <div className="attempt-list">
+          <div className="attempt-row headings" aria-hidden="true">
+            <span>Run / attempt</span><span>Event</span><span>Started</span><span>Jobs</span><span>Result</span>
+          </div>
+          {result.data.map((attempt) => (
+            <details key={attempt.id}>
+              <summary className="attempt-row">
+                <span className="run-label"><span className="caret" aria-hidden="true">›</span>
+                  <span><strong>#{attempt.githubRunId}</strong><small>Attempt {attempt.attempt}</small></span>
+                </span>
+                <span className="event">{attempt.event.replaceAll('_', ' ')}</span>
+                <span>{attempt.startedAt ? dateFormat.format(new Date(attempt.startedAt)) : 'Unavailable'}</span>
+                <span>{attempt.jobs.length} <span className="mobile-only">jobs</span></span>
+                <span><Status value={attempt.conclusion ?? attempt.status} /></span>
+              </summary>
+              <div className="jobs">
+                {attempt.jobs.length ? (
+                  <table>
+                    <caption>Jobs for run {attempt.githubRunId}, attempt {attempt.attempt}</caption>
+                    <thead><tr><th scope="col">Job</th><th scope="col">Result</th><th scope="col">Duration</th></tr></thead>
+                    <tbody>{attempt.jobs.map((job) => (
+                      <tr key={job.githubJobId}>
+                        <td>{job.name}</td><td><Status value={job.conclusion ?? job.status} /></td>
+                        <td>{duration(job.durationMs)}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                ) : <p>No jobs were imported for this attempt.</p>}
+              </div>
+            </details>
+          ))}
+        </div>
+      ) : <p className="message">No workflow runs imported yet. Run a workflow on GitHub, then refresh.</p>)}
+    </section>
+  );
+}
+
 export default function Home() {
+  const repositories = useApi<Repository[]>('/api/v1/repositories');
+  const [selectedId, setSelectedId] = useState('');
+  const available = repositories && 'data' in repositories ? repositories.data : [];
+  const selected = available.find((repo) => repo.id === selectedId) ?? available[0];
+
   return (
     <>
-      <header>Sentinel CI</header>
+      <header><span className="brand-mark" aria-hidden="true" />Sentinel CI</header>
       <main>
-        <h1>Repositories</h1>
-        <section aria-labelledby="repository-state">
-          <h2 id="repository-state">No repositories connected</h2>
-          <p>GitHub onboarding will be available in the next stage.</p>
-        </section>
+        <div className="page-heading">
+          <div><h1>Workflow history</h1><p>GitHub Actions runs and job timings</p></div>
+          {selected && (
+            <label className="repo-picker">Repository
+              <select value={selected.id} onChange={(event) => setSelectedId(event.target.value)}>
+                {available.map((repo) => <option key={repo.id} value={repo.id}>{repo.fullName}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+        {!repositories && <p role="status">Loading repositories…</p>}
+        {repositories && 'error' in repositories && repositories.error !== 401 &&
+          <p role="alert">Could not load repositories. Check that the Sentinel API is running, then reload.</p>}
+        {repositories && (('error' in repositories && repositories.error === 401) ||
+          ('data' in repositories && !selected)) && <Connect />}
+        {selected && <History key={selected.id} repository={selected} />}
       </main>
     </>
   );

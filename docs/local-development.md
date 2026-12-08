@@ -82,6 +82,14 @@ The queue lives in `github_workflow_ingestion_job`. Its state and failure code s
 
 ## Read workflow history
 
+Start Next.js with the API origin matching your running Sentinel backend. For example, in WSL with the backend on port 8081:
+
+```bash
+SENTINEL_API_ORIGIN=http://localhost:8081 npm --prefix frontend run dev
+```
+
+Use `http://localhost:3000` in the same browser that completed onboarding. The dashboard lists your connected repositories and lets you expand each attempt to see its jobs. Keep the browser hostname consistent across the dashboard and OAuth callback so the session cookie is available to both. The proxy defaults to `http://localhost:8080` when the variable is unset.
+
 Complete GitHub onboarding in your browser to start a Sentinel session. The callback returns `organizationId` and a `repositories` array with each repository's Sentinel `id`. In the same browser session, open `http://localhost:8080/api/v1/orgs/<organizationId>/repos/<repositoryId>/runs`. The endpoint returns the latest 20 attempts by default. Use `?limit=1` through `?limit=50` to change that window.
 
 Reruns share a `githubRunId` and have distinct `attempt` values. Job `durationMs` is null when timestamps are missing or reversed. An accessible repository with no imported runs returns an empty array.
