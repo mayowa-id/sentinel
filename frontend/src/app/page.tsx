@@ -19,6 +19,10 @@ type Attempt = {
   conclusion: string | null;
   startedAt: string | null;
   jobs: Job[];
+  workflowAudit?: {
+    status: string;
+    findings: { rule: string; location: string; guidance: string }[];
+  };
   recommendation: {
     kind: 'profile_critical_path_job';
     jobId: string;
@@ -145,6 +149,16 @@ function History({ repository }: { repository: Repository }) {
                       Preserve its checks and dependencies.</p>
                   </div>
                 )}
+                <div className="critical-path">
+                  <strong>Workflow security checks</strong>
+                  {attempt.workflowAudit?.status !== 'scanned' ? <p>Audit unavailable for this attempt.</p>
+                    : attempt.workflowAudit.findings.length === 0 ? <p>No findings from the checks run.</p>
+                    : <ul>{attempt.workflowAudit.findings.map((finding) => (
+                      <li key={`${finding.rule}:${finding.location}`}>
+                        <code>{finding.location}</code> · {finding.guidance}
+                      </li>
+                    ))}</ul>}
+                </div>
                 {attempt.jobs.length ? (
                   <table>
                     <caption>Jobs for run {attempt.githubRunId}, attempt {attempt.attempt}</caption>
