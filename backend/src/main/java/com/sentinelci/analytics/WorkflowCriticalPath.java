@@ -9,9 +9,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.YAMLException;
 
 public final class WorkflowCriticalPath {
@@ -22,14 +19,8 @@ public final class WorkflowCriticalPath {
     }
 
     public static Result analyze(String definition, List<Timing> timings) {
-        var options = new LoaderOptions();
-        options.setAllowDuplicateKeys(false);
-        options.setAllowRecursiveKeys(false);
-        options.setMaxAliasesForCollections(0);
-        options.setNestingDepthLimit(32);
-        options.setCodePointLimit(256_000);
         try {
-            Object document = new Yaml(new SafeConstructor(options)).load(definition);
+            Object document = WorkflowYaml.load(definition);
             if (!(document instanceof Map<?, ?> workflow)
                     || !(workflow.get("jobs") instanceof Map<?, ?> jobs) || jobs.isEmpty() || jobs.size() > 256) {
                 return Result.unavailable("unsupported_workflow");
