@@ -52,7 +52,8 @@ class GitHubWorkflowClientTest {
         server.expect(requestTo("https://api.github.com/app/installations/700/access_tokens"))
                 .andExpect(content().json("{\"repository_ids\":[900],\"permissions\":{\"contents\":\"read\"}}"))
                 .andRespond(withSuccess("{\"token\":\"fixture-contents-token\"}", MediaType.APPLICATION_JSON));
-        String yaml = Base64.getEncoder().encodeToString("jobs: {ci: {name: CI}}".getBytes(StandardCharsets.UTF_8));
+        String yaml = Base64.getEncoder().encodeToString(
+                "permissions: write-all\njobs: {ci: {name: CI}}".getBytes(StandardCharsets.UTF_8));
         server.expect(requestTo("https://api.github.com/repos/sample/api/contents/.github/workflows/ci.yml"
                 + "?ref=1234567890123456789012345678901234567890"))
                 .andExpect(header("Authorization", "Bearer fixture-contents-token"))
@@ -61,7 +62,9 @@ class GitHubWorkflowClientTest {
                         """.formatted(yaml), MediaType.APPLICATION_JSON));
         var attempt = client().fetch(work, target);
         assertThat(attempt.workflowId()).isEqualTo(9);
-        assertThat(attempt.criticalPath().durationMs()).isEqualTo(2000L);
+        assertThat(attempt.analysis().criticalPath().durationMs()).isEqualTo(2000L);
+        assertThat(attempt.analysis().audit().findings()).singleElement()
+                .satisfies(finding -> assertThat(finding.rule()).isEqualTo("write_all_permissions"));
         assertThat(attempt.jobs()).singleElement().satisfies(job ->
                 assertThat(job.steps()).singleElement().satisfies(step -> assertThat(step.name()).isEqualTo("Validate")));
         server.verify();

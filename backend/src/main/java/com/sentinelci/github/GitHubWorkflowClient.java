@@ -3,6 +3,7 @@ package com.sentinelci.github;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sentinelci.analytics.WorkflowCriticalPath;
+import com.sentinelci.analytics.WorkflowAudit;
 import com.sentinelci.github.GitHubWorkflowIngestionStore.RepositoryTarget;
 import com.sentinelci.github.GitHubWorkflowIngestionStore.Work;
 import java.io.IOException;
@@ -85,7 +86,7 @@ class GitHubWorkflowClient {
             var jobs = jobs(token, name, work);
             return new Attempt(id(run, "workflow_id"), sha, event,
                     status, text(run, "conclusion"), time(run, "run_started_at"),
-                    jobs, criticalPath(work, name, run, event, sha, jobs));
+                    jobs, analyzeWorkflow(work, name, run, event, sha, jobs));
         } catch (RestClientResponseException response) {
             throw classify(response);
         } catch (RestClientException unavailable) {
@@ -95,14 +96,14 @@ class GitHubWorkflowClient {
         }
     }
 
-    private WorkflowCriticalPath.Result criticalPath(Work work, String[] name, JsonNode run, String event,
+    private WorkflowAnalysis analyzeWorkflow(Work work, String[] name, JsonNode run, String event,
             String sha, List<Job> jobs) {
         String path = run.path("path").asText("").split("@", 2)[0];
         if (!(event.equals("push") || event.equals("workflow_dispatch"))
                 || run.path("head_repository").path("id").asLong() != work.repositoryId()
                 || !sha.matches("[a-fA-F0-9]{40}")
                 || !path.matches("\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml")) {
-            return WorkflowCriticalPath.Result.unavailable("unverified_workflow_revision");
+            return WorkflowAnalysis.unavailable("unverified_workflow_revision");
         }
         try {
             String token = installationToken(work, "contents");
@@ -111,15 +112,16 @@ class GitHubWorkflowClient {
             String content = file.path("content").asText("");
             if (!"file".equals(file.path("type").asText()) || !"base64".equals(file.path("encoding").asText())
                     || !path.equals(file.path("path").asText()) || content.isBlank() || content.length() > 350_000) {
-                return WorkflowCriticalPath.Result.unavailable("workflow_definition_unavailable");
+                return WorkflowAnalysis.unavailable("workflow_definition_unavailable");
             }
             byte[] definition = Base64.getDecoder().decode(content.replace("\n", "").replace("\r", ""));
             var timings = jobs.stream().map(job -> new WorkflowCriticalPath.Timing(job.name(),
                     "skipped".equals(job.conclusion()) ? null
                             : WorkflowCriticalPath.durationMs(job.startedAt(), job.completedAt()))).toList();
-            return WorkflowCriticalPath.analyze(new String(definition, StandardCharsets.UTF_8), timings);
+            String yaml = new String(definition, StandardCharsets.UTF_8);
+            return new WorkflowAnalysis(WorkflowCriticalPath.analyze(yaml, timings), WorkflowAudit.scan(yaml));
         } catch (RestClientException | Failure | IllegalArgumentException unavailable) {
-            return WorkflowCriticalPath.Result.unavailable("workflow_definition_unavailable");
+            return WorkflowAnalysis.unavailable("workflow_definition_unavailable");
         }
     }
 
@@ -297,7 +299,14 @@ class GitHubWorkflowClient {
     }
 
     record Attempt(long workflowId, String headSha, String event, String status, String conclusion,
-            OffsetDateTime startedAt, List<Job> jobs, WorkflowCriticalPath.Result criticalPath) {}
+            OffsetDateTime startedAt, List<Job> jobs, WorkflowAnalysis analysis) {}
+
+    record WorkflowAnalysis(WorkflowCriticalPath.Result criticalPath, WorkflowAudit.Result audit) {
+        static WorkflowAnalysis unavailable(String reason) {
+            return new WorkflowAnalysis(WorkflowCriticalPath.Result.unavailable(reason),
+                    WorkflowAudit.Result.unavailable(reason));
+        }
+    }
 
     record Job(long id, String name, String status, String conclusion, OffsetDateTime startedAt,
             OffsetDateTime completedAt, List<Step> steps) {}

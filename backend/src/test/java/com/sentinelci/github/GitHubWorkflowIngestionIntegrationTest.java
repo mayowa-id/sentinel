@@ -6,7 +6,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.sentinelci.analytics.WorkflowCriticalPath;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -63,6 +62,9 @@ class GitHubWorkflowIngestionIntegrationTest {
         assertThat(List.of(state(first), state(duplicate), state(rerun))).containsOnly("completed");
         assertThat(jdbc.queryForList("""
                 select critical_path ->> 'reason' from workflow_run_attempt where repository_id = ?
+                """, String.class, repository)).containsExactly("fixture", "fixture");
+        assertThat(jdbc.queryForList("""
+                select workflow_audit ->> 'reason' from workflow_run_attempt where repository_id = ?
                 """, String.class, repository)).containsExactly("fixture", "fixture");
     }
 
@@ -135,6 +137,6 @@ class GitHubWorkflowIngestionIntegrationTest {
         var step = new GitHubWorkflowClient.Step(1, "Validate", "completed", "success", null, null);
         var job = new GitHubWorkflowClient.Job(11, "CI", "completed", "success", null, null, List.of(step));
         return new GitHubWorkflowClient.Attempt(44, "fixture-sha", "push", "completed", "success",
-                null, List.of(job), WorkflowCriticalPath.Result.unavailable("fixture"));
+                null, List.of(job), GitHubWorkflowClient.WorkflowAnalysis.unavailable("fixture"));
     }
 }
