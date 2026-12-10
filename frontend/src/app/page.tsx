@@ -19,6 +19,17 @@ type Attempt = {
   conclusion: string | null;
   startedAt: string | null;
   jobs: Job[];
+  workflowAudit?: {
+    status: string;
+    findings: { rule: string; location: string; guidance: string }[];
+  };
+  recommendation: {
+    kind: 'profile_critical_path_job';
+    jobId: string;
+    jobName: string;
+    observedJobDurationMs: number;
+    modeledCriticalPathMs: number;
+  } | null;
   criticalPath: {
     status: string;
     reason: string | null;
@@ -128,6 +139,25 @@ function History({ repository }: { repository: Repository }) {
                       {' · '}{duration(attempt.criticalPath.durationMs)} modeled minimum</p>
                   ) : <p>{criticalPathReasons[attempt.criticalPath?.reason ?? 'not_collected']
                     ?? 'Unavailable for this attempt.'}</p>}
+                </div>
+                {attempt.recommendation?.kind === 'profile_critical_path_job' && (
+                  <div className="critical-path">
+                    <strong>Recommendation: Profile {attempt.recommendation.jobName}</strong>
+                    <p>This job took {duration(attempt.recommendation.observedJobDurationMs)} on a{' '}
+                      {duration(attempt.recommendation.modeledCriticalPathMs)} modeled critical path.
+                      Compare its step timings across similar successful runs before changing it.
+                      Preserve its checks and dependencies.</p>
+                  </div>
+                )}
+                <div className="critical-path">
+                  <strong>Workflow security checks</strong>
+                  {attempt.workflowAudit?.status !== 'scanned' ? <p>Audit unavailable for this attempt.</p>
+                    : attempt.workflowAudit.findings.length === 0 ? <p>No findings from the checks run.</p>
+                    : <ul>{attempt.workflowAudit.findings.map((finding) => (
+                      <li key={`${finding.rule}:${finding.location}`}>
+                        <code>{finding.location}</code> · {finding.guidance}
+                      </li>
+                    ))}</ul>}
                 </div>
                 {attempt.jobs.length ? (
                   <table>

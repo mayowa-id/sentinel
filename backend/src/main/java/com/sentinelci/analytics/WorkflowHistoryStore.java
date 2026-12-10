@@ -41,7 +41,7 @@ class WorkflowHistoryStore {
                     order by a.started_at desc nulls last, a.id desc limit ?
                 )
                 select a.id as attempt_id, a.github_run_id, a.attempt, a.github_workflow_id,
-                    a.head_sha, a.event, a.status, a.conclusion, a.started_at, a.critical_path,
+                    a.head_sha, a.event, a.status, a.conclusion, a.started_at, a.critical_path, a.workflow_audit,
                     j.github_job_id, j.name as job_name, j.status as job_status,
                     j.conclusion as job_conclusion, j.started_at as job_started_at, j.completed_at as job_completed_at
                 from authorized r left join recent a on a.repository_id = r.id
@@ -59,11 +59,14 @@ class WorkflowHistoryStore {
                             break;
                         }
                         if (current == null || !attemptId.equals(current.id())) {
+                            var path = criticalPath(rows.getString("critical_path"));
+                            String conclusion = rows.getString("conclusion");
                             current = new Attempt(attemptId, rows.getLong("github_run_id"),
                                     rows.getInt("attempt"), rows.getLong("github_workflow_id"),
                                     rows.getString("head_sha"), rows.getString("event"), rows.getString("status"),
-                                    rows.getString("conclusion"), rows.getObject("started_at", OffsetDateTime.class),
-                                    criticalPath(rows.getString("critical_path")), new ArrayList<>());
+                                    conclusion, rows.getObject("started_at", OffsetDateTime.class),
+                                    path, WorkflowRecommendation.forAttempt(conclusion, path),
+                                    audit(rows.getString("workflow_audit")), new ArrayList<>());
                             attempts.add(current);
                         }
                         Long jobId = rows.getObject("github_job_id", Long.class);
@@ -91,9 +94,21 @@ class WorkflowHistoryStore {
         }
     }
 
+    private WorkflowAudit.Result audit(String value) {
+        if (value == null) {
+            return WorkflowAudit.Result.unavailable("not_collected");
+        }
+        try {
+            return json.readValue(value, WorkflowAudit.Result.class);
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalStateException("Could not read workflow audit", invalid);
+        }
+    }
+
     record Attempt(UUID id, long githubRunId, int attempt, long githubWorkflowId, String headSha,
             String event, String status, String conclusion, OffsetDateTime startedAt,
-            WorkflowCriticalPath.Result criticalPath, List<Job> jobs) {}
+            WorkflowCriticalPath.Result criticalPath, WorkflowRecommendation recommendation,
+            WorkflowAudit.Result workflowAudit, List<Job> jobs) {}
 
     record Job(long githubJobId, String name, String status, String conclusion, OffsetDateTime startedAt,
             OffsetDateTime completedAt, Long durationMs) {}
