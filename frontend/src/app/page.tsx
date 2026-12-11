@@ -3,6 +3,16 @@
 import { useEffect, useState } from 'react';
 
 type Repository = { id: string; organizationId: string; fullName: string };
+type DependencyFinding = {
+  githubWorkflowId: number;
+  branch: string;
+  packageName: string;
+  version: string;
+  advisoryId: string;
+  lastSeenRunId: number;
+  lastSeenAttempt: number;
+  status: 'open' | 'resolved';
+};
 type Job = {
   githubJobId: number;
   name: string;
@@ -107,8 +117,12 @@ function History({ repository }: { repository: Repository }) {
   const result = useApi<Attempt[]>(
     `/api/v1/orgs/${repository.organizationId}/repos/${repository.id}/runs`, revision,
   );
+  const findings = useApi<DependencyFinding[]>(
+    `/api/v1/orgs/${repository.organizationId}/repos/${repository.id}/findings`, revision,
+  );
 
   return (
+    <>
     <section className="panel history" aria-labelledby="runs-title">
       <div className="section-header">
         <div><h2 id="runs-title">Recent runs</h2><p>{repository.fullName} · Latest 20 attempts</p></div>
@@ -197,6 +211,33 @@ function History({ repository }: { repository: Repository }) {
         </div>
       ) : <p className="message">No workflow runs imported yet. Run a workflow on GitHub, then refresh.</p>)}
     </section>
+    <section className="panel findings-panel" aria-labelledby="findings-title">
+      <div className="section-header">
+        <div><h2 id="findings-title">Tracked dependency findings</h2><p>Default-branch npm scans · Up to 100 findings</p></div>
+        <button type="button" onClick={() => refresh((value) => value + 1)}>Refresh findings</button>
+      </div>
+      {!findings && <p role="status" className="message">Loading findings…</p>}
+      {findings && 'error' in findings && <p role="alert" className="message">Findings could not be loaded.</p>}
+      {findings && 'data' in findings && (findings.data.length ? (
+        <div className="jobs">
+          <table aria-labelledby="findings-title">
+            <thead><tr><th scope="col">Package</th><th scope="col">Advisory</th>
+              <th scope="col">Workflow</th><th scope="col">Last seen</th><th scope="col">Status</th></tr></thead>
+            <tbody>{findings.data.map((finding) => (
+              <tr key={JSON.stringify([finding.githubWorkflowId, finding.branch, finding.packageName,
+                finding.version, finding.advisoryId])}>
+                <td><code>{finding.packageName}@{finding.version}</code></td>
+                <td>{finding.advisoryId}</td>
+                <td>#{finding.githubWorkflowId} · {finding.branch}</td>
+                <td>#{finding.lastSeenRunId} · Attempt {finding.lastSeenAttempt}</td>
+                <td><Status value={finding.status} /></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : <p className="message">No tracked findings. Check individual runs for scan coverage.</p>)}
+    </section>
+    </>
   );
 }
 

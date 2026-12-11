@@ -29,7 +29,8 @@ class SecurityConfiguration {
                 .matcher(HttpMethod.POST, GitHubWebhookController.PATH);
         var paths = PathPatternRequestMatcher.withDefaults();
         var analytics = new OrRequestMatcher(paths.matcher(HttpMethod.GET, WorkflowHistoryController.PATH),
-                paths.matcher(HttpMethod.GET, WorkflowHistoryController.REPOSITORIES));
+                paths.matcher(HttpMethod.GET, WorkflowHistoryController.REPOSITORIES),
+                paths.matcher(HttpMethod.GET, WorkflowHistoryController.FINDINGS));
         return http
                 .securityContext(context -> context.securityContextRepository(sessions))
                 .csrf(csrf -> csrf.ignoringRequestMatchers(webhook))

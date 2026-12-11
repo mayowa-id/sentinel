@@ -99,6 +99,9 @@ class GitHubOnboardingIntegrationTest {
         UUID repo = jdbc.queryForObject("select id from repository where organization_id = ?", UUID.class, workspace);
 
         mvc.perform(get(WorkflowHistoryController.PATH, workspace, repo)).andExpect(status().isUnauthorized());
+        mvc.perform(get(WorkflowHistoryController.FINDINGS, workspace, repo)).andExpect(status().isUnauthorized());
+        mvc.perform(get(WorkflowHistoryController.FINDINGS, workspace, repo).session(pending.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         mvc.perform(get(WorkflowHistoryController.REPOSITORIES)).andExpect(status().isUnauthorized());
         mvc.perform(get(WorkflowHistoryController.REPOSITORIES).session(pending.session()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
@@ -129,6 +132,8 @@ class GitHubOnboardingIntegrationTest {
                 .param("limit", "1")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
 
         jdbc.update("delete from membership where organization_id = ?", workspace);
+        mvc.perform(get(WorkflowHistoryController.FINDINGS, workspace, repo).session(pending.session()))
+                .andExpect(status().isNotFound());
         mvc.perform(get(WorkflowHistoryController.REPOSITORIES).session(pending.session()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         mvc.perform(get(WorkflowHistoryController.PATH, workspace, repo).session(pending.session()))

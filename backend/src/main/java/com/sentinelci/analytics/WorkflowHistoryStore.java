@@ -31,6 +31,42 @@ class WorkflowHistoryStore {
 
     record ConnectedRepository(UUID id, UUID organizationId, String fullName) {}
 
+    List<DependencyFinding> findings(UUID userId, UUID organizationId, UUID repositoryId) {
+        return jdbc.query("""
+                select f.* from repository r
+                join membership m on m.organization_id = r.organization_id and m.user_id = ?
+                left join lateral (
+                    select s.github_workflow_id, s.branch, d.package_name, d.package_version, d.advisory_id,
+                        last_seen.github_run_id, last_seen.attempt, d.resolved_attempt_id is not null as resolved
+                    from dependency_scan_scope s join dependency_finding d on d.scope_id = s.id
+                    join workflow_run_attempt last_seen on last_seen.id = d.last_seen_attempt_id
+                    where s.repository_id = r.id
+                    order by resolved, s.github_workflow_id, s.branch, d.package_name, d.package_version, d.advisory_id
+                    limit 100
+                ) f on true
+                where r.id = ? and r.organization_id = ? and r.github_accessible
+                order by f.resolved, f.github_workflow_id, f.branch, f.package_name, f.package_version, f.advisory_id
+                """, rows -> {
+                    if (!rows.next()) {
+                        return null;
+                    }
+                    List<DependencyFinding> findings = new ArrayList<>();
+                    do {
+                        if (rows.getString("advisory_id") != null) {
+                            findings.add(new DependencyFinding(rows.getLong("github_workflow_id"),
+                                    rows.getString("branch"), rows.getString("package_name"),
+                                    rows.getString("package_version"), rows.getString("advisory_id"),
+                                    rows.getLong("github_run_id"), rows.getInt("attempt"),
+                                    rows.getBoolean("resolved") ? "resolved" : "open"));
+                        }
+                    } while (rows.next());
+                    return findings;
+                }, userId, repositoryId, organizationId);
+    }
+
+    record DependencyFinding(long githubWorkflowId, String branch, String packageName, String version,
+            String advisoryId, long lastSeenRunId, int lastSeenAttempt, String status) {}
+
     List<Attempt> recent(UUID userId, UUID organizationId, UUID repositoryId, int limit) {
         return jdbc.query("""
                 with authorized as (

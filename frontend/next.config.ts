@@ -7,6 +7,10 @@ const config: NextConfig = {
     return [
       { source: '/api/v1/repositories', destination: `${api}/api/v1/repositories` },
       {
+        source: '/api/v1/orgs/:orgId/repos/:repoId/findings',
+        destination: `${api}/api/v1/orgs/:orgId/repos/:repoId/findings`,
+      },
+      {
         source: '/api/v1/orgs/:orgId/repos/:repoId/runs',
         destination: `${api}/api/v1/orgs/:orgId/repos/:repoId/runs`,
       },
