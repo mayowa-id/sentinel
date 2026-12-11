@@ -1,10 +1,14 @@
 package com.sentinelci.github;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 class OsvDependencyScannerTest {
@@ -34,6 +38,17 @@ class OsvDependencyScannerTest {
         assertThat(scanner.normalize(1, empty).status()).isEqualTo("partial");
         assertThat(scanner.normalize(127, empty).reason()).isEqualTo("scanner_failed");
         assertThat(scanner.normalize(128, empty).reason()).isEqualTo("no_supported_packages");
+        assertThat(scanner.normalize(0, bytes("""
+                {"results":[{"packages":[{"package":{},"vulnerabilities":{"id":"invalid-shape"}}]}]}
+                """)).status()).isEqualTo("partial");
+    }
+
+    @Test
+    void reportsTimeoutWhenScannerDoesNotExitAfterClosingOutput() throws Exception {
+        Process process = mock(Process.class);
+        when(process.getInputStream()).thenReturn(InputStream.nullInputStream());
+        when(process.waitFor(2, TimeUnit.SECONDS)).thenReturn(false);
+        assertThat(scanner.collect(process).reason()).isEqualTo("scanner_timeout");
     }
 
     @Test

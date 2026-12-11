@@ -62,19 +62,7 @@ class OsvDependencyScanner {
             }
             process = new ProcessBuilder(command(name, input, database))
                     .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            var output = process.getInputStream();
-            var capture = new FutureTask<>(() -> output.readNBytes(MAX_OUTPUT_BYTES + 1));
-            Thread.startVirtualThread(capture);
-            byte[] data = capture.get(30, TimeUnit.SECONDS);
-            if (data.length > MAX_OUTPUT_BYTES) {
-                return DependencyScan.unavailable("scanner_output_limit");
-            }
-            if (!process.waitFor(2, TimeUnit.SECONDS)) {
-                return DependencyScan.unavailable("scanner_timeout");
-            }
-            return normalize(process.exitValue(), data);
-        } catch (TimeoutException timeout) {
-            return DependencyScan.unavailable("scanner_timeout");
+            return collect(process);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return DependencyScan.unavailable("scanner_interrupted");
@@ -92,6 +80,24 @@ class OsvDependencyScanner {
                     // No scanner or application credentials are written to this file.
                 }
             }
+        }
+    }
+
+    DependencyScan collect(Process process) throws IOException, ExecutionException, InterruptedException {
+        var output = process.getInputStream();
+        var capture = new FutureTask<>(() -> output.readNBytes(MAX_OUTPUT_BYTES + 1));
+        Thread.startVirtualThread(capture);
+        try {
+            byte[] data = capture.get(30, TimeUnit.SECONDS);
+            if (data.length > MAX_OUTPUT_BYTES) {
+                return DependencyScan.unavailable("scanner_output_limit");
+            }
+            if (!process.waitFor(2, TimeUnit.SECONDS)) {
+                return DependencyScan.unavailable("scanner_timeout");
+            }
+            return normalize(process.exitValue(), data);
+        } catch (TimeoutException timeout) {
+            return DependencyScan.unavailable("scanner_timeout");
         }
     }
 
@@ -138,9 +144,15 @@ class OsvDependencyScanner {
             }
             for (JsonNode entry : result.path("packages")) {
                 JsonNode pkg = entry.path("package");
+                JsonNode advisories = entry.path("vulnerabilities");
+                if (!pkg.isObject() || (!advisories.isArray() && !advisories.isMissingNode()
+                        && !advisories.isNull())) {
+                    partial = true;
+                    continue;
+                }
                 String name = pkg.path("name").asText("");
                 String version = pkg.path("version").asText("");
-                for (JsonNode advisory : entry.path("vulnerabilities")) {
+                for (JsonNode advisory : advisories) {
                     String id = advisory.path("id").asText("");
                     if (!"npm".equals(pkg.path("ecosystem").asText())
                             || !name.matches("(@[A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]{1,214}")
