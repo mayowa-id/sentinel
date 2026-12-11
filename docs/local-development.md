@@ -119,3 +119,5 @@ chmod a+r "$SENTINEL_OSV_CACHE_DIRECTORY/osv-scalibr/npm/all.zip"
 ```
 
 Restart the worker in that terminal. Trigger a new run in an installed repository with a root npm lockfile. The attempt displays known findings from the local snapshot, its advisory fix versions, or the reason the scan was incomplete. Refresh the snapshot out of band. The container uses the lockfile and npm advisory archive as read-only mounts and runs offline. This opt-in adapter requires a trusted, locally available Docker daemon.
+
+The repository dashboard tracks findings from new default-branch push scans, separately for each workflow. A finding is identified by advisory, npm package and installed version. Complete scans can open, resolve or reopen a finding. Partial and unavailable scans leave findings as they were. Late deliveries from older runs cannot overwrite newer observations. This view is also available at `GET /api/v1/orgs/<orgId>/repos/<repoId>/findings` to authorized workspace members. Historical attempts retain their own scan result.

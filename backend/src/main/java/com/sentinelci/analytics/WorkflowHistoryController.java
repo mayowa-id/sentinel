@@ -16,10 +16,24 @@ import org.springframework.web.server.ResponseStatusException;
 public class WorkflowHistoryController {
     public static final String PATH = "/api/v1/orgs/{orgId}/repos/{repoId}/runs";
     public static final String REPOSITORIES = "/api/v1/repositories";
+    public static final String FINDINGS = "/api/v1/orgs/{orgId}/repos/{repoId}/findings";
     private final WorkflowHistoryStore store;
 
     WorkflowHistoryController(WorkflowHistoryStore store) {
         this.store = store;
+    }
+
+    @GetMapping(FINDINGS)
+    ResponseEntity<List<WorkflowHistoryStore.DependencyFinding>> findings(@AuthenticationPrincipal UUID userId,
+            @PathVariable UUID orgId, @PathVariable UUID repoId) {
+        if (userId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        var findings = store.findings(userId, orgId, repoId);
+        if (findings == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(findings);
     }
 
     @GetMapping(REPOSITORIES)

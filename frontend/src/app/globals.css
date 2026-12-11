@@ -93,6 +93,7 @@ details[open] .caret { transform: rotate(90deg); }
 .status[data-value="failure"], .status[data-value="timed_out"] { background: #47252f; color: #ffb7c3; }
 .jobs { padding: .2rem 1.4rem 1rem; background: #0e1721; overflow-x: auto; }
 .critical-path { padding: .8rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.findings-panel { margin-top: 1rem; }
 table { width: 100%; border-collapse: collapse; font-size: .9rem; text-align: left; }
 caption { padding: .65rem 0; text-align: left; color: var(--muted); font-size: .8rem; }
 th, td { padding: .55rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }

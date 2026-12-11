@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import com.sentinelci.analytics.DependencyScan;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -119,8 +120,52 @@ class GitHubWorkflowIngestionIntegrationTest {
     }
 
     private UUID enqueue(int attempt) {
+        return enqueue(500, attempt);
+    }
+
+    @Test
+    void deduplicatesResolvesAndReopensFindingsWithoutAcceptingStaleEvidence() {
+        var finding = new DependencyScan.Finding("sample", "1.0.0", "GHSA-aaaa-bbbb-cccc", List.of("2.0.0"));
+        var affected = new DependencyScan("scanned", null, List.of(finding));
+        var clean = new DependencyScan("scanned", null, List.of());
+        var partial = new DependencyScan("partial", "finding_limit", List.of());
+        when(github.fetch(any(), any())).thenReturn(
+                observation(44, 1, affected), observation(44, 2, affected),
+                observation(44, 4, partial), observation(44, 3, clean),
+                observation(45, 5, clean), observation(44, 6, clean), observation(44, 7, affected));
+        var worker = new GitHubWorkflowIngestionWorker(store, github);
+        for (long run = 501; run <= 505; run++) {
+            enqueue(run, 1);
+            worker.ingestNext();
+        }
+        assertThat(jdbc.queryForList("select resolved_attempt_id is null from dependency_finding",
+                Boolean.class)).containsExactly(true);
+        enqueue(506, 1);
+        worker.ingestNext();
+        assertThat(jdbc.queryForList("select resolved_attempt_id is null from dependency_finding",
+                Boolean.class)).containsExactly(false);
+        enqueue(507, 1);
+        worker.ingestNext();
+        assertThat(jdbc.queryForList("""
+                select opened.github_run_id as opened_run, last_seen.github_run_id as last_run,
+                    f.resolved_attempt_id is null as open
+                from dependency_finding f
+                join workflow_run_attempt opened on opened.id = f.opened_attempt_id
+                join workflow_run_attempt last_seen on last_seen.id = f.last_seen_attempt_id
+                """)).singleElement().satisfies(row -> assertThat(row)
+                        .containsEntry("opened_run", 501L).containsEntry("last_run", 507L).containsEntry("open", true));
+    }
+
+    private static GitHubWorkflowClient.Attempt observation(long workflow, int hour, DependencyScan scan) {
+        var created = OffsetDateTime.parse("2026-12-02T00:00:00Z").plusHours(hour);
+        return new GitHubWorkflowClient.Attempt(workflow, "fixture", "push", "completed", "success",
+                created, List.of(), GitHubWorkflowClient.WorkflowAnalysis.unavailable("fixture"),
+                scan, new GitHubWorkflowClient.DependencyObservation("main", created));
+    }
+
+    private UUID enqueue(long run, int attempt) {
         UUID delivery = UUID.randomUUID();
-        inbox.enqueue(delivery, 700, 900, 500, attempt);
+        inbox.enqueue(delivery, 700, 900, run, attempt);
         return delivery;
     }
 
@@ -139,6 +184,6 @@ class GitHubWorkflowIngestionIntegrationTest {
         var job = new GitHubWorkflowClient.Job(11, "CI", "completed", "success", null, null, List.of(step));
         return new GitHubWorkflowClient.Attempt(44, "fixture-sha", "push", "completed", "success",
                 null, List.of(job), GitHubWorkflowClient.WorkflowAnalysis.unavailable("fixture"),
-                DependencyScan.unavailable("scanner_disabled"));
+                DependencyScan.unavailable("scanner_disabled"), null);
     }
 }
