@@ -14,10 +14,12 @@ class GitHubWorkflowIngestionStore {
     static final int MAX_ATTEMPTS = 6;
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
+    private final DependencyFindingLifecycle findings;
 
-    GitHubWorkflowIngestionStore(JdbcTemplate jdbc, ObjectMapper json) {
+    GitHubWorkflowIngestionStore(JdbcTemplate jdbc, ObjectMapper json, DependencyFindingLifecycle findings) {
         this.jdbc = jdbc;
         this.json = json;
+        this.findings = findings;
     }
 
     @Transactional
@@ -111,6 +113,7 @@ class GitHubWorkflowIngestionStore {
                         step.startedAt(), step.completedAt());
             }
         }
+        findings.observe(target.id(), attemptId, work, attempt);
         finish(work, "completed", null, null);
     }
 

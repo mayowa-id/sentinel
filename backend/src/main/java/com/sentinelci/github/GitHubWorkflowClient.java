@@ -91,13 +91,40 @@ class GitHubWorkflowClient {
             return new Attempt(id(run, "workflow_id"), sha, event,
                     status, text(run, "conclusion"), time(run, "run_started_at"),
                     jobs, analyzeWorkflow(work, name, run, event, sha, jobs),
-                    scanDependencies(work, name, run, sha));
+                    scanDependencies(work, name, run, sha), dependencyObservation(work, name, token, run, event));
         } catch (RestClientResponseException response) {
             throw classify(response);
         } catch (RestClientException unavailable) {
             throw new Failure("github_transport", true, null);
         } catch (DateTimeParseException invalid) {
             throw malformed();
+        }
+    }
+
+    private DependencyObservation dependencyObservation(Work work, String[] name, String token, JsonNode run,
+            String event) {
+        String branch = run.path("head_branch").asText("");
+        if (!scanner.enabled() || !"push".equals(event) || branch.isBlank() || branch.length() > 255
+                || run.path("head_repository").path("id").asLong() != work.repositoryId()
+                || run.path("path").asText("").contains("@refs/tags/")) {
+            return null;
+        }
+        try {
+            OffsetDateTime created = time(run, "created_at");
+            if (created == null) {
+                return null;
+            }
+            String defaultBranch = run.path("repository").path("default_branch").asText("");
+            if (defaultBranch.isBlank()) {
+                JsonNode repository = get(token, "/repos/{owner}/{repo}", name[0], name[1]);
+                if (id(repository, "id") != work.repositoryId()) {
+                    return null;
+                }
+                defaultBranch = repository.path("default_branch").asText();
+            }
+            return branch.equals(defaultBranch) ? new DependencyObservation(branch, created) : null;
+        } catch (RestClientException | DateTimeParseException | Failure invalid) {
+            return null;
         }
     }
 
@@ -335,7 +362,10 @@ class GitHubWorkflowClient {
     }
 
     record Attempt(long workflowId, String headSha, String event, String status, String conclusion,
-            OffsetDateTime startedAt, List<Job> jobs, WorkflowAnalysis analysis, DependencyScan dependencyScan) {}
+            OffsetDateTime startedAt, List<Job> jobs, WorkflowAnalysis analysis, DependencyScan dependencyScan,
+            DependencyObservation dependencyObservation) {}
+
+    record DependencyObservation(String branch, OffsetDateTime runCreatedAt) {}
 
     record WorkflowAnalysis(WorkflowCriticalPath.Result criticalPath, WorkflowAudit.Result audit) {
         static WorkflowAnalysis unavailable(String reason) {
