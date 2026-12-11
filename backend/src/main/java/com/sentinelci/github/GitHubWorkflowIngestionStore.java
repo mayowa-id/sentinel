@@ -81,14 +81,15 @@ class GitHubWorkflowIngestionStore {
         UUID attemptId = jdbc.query("""
                 insert into workflow_run_attempt
                     (id, repository_id, github_run_id, attempt, github_workflow_id, head_sha, event,
-                        status, conclusion, started_at, critical_path, workflow_audit)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb))
+                        status, conclusion, started_at, critical_path, workflow_audit, dependency_scan)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), cast(? as jsonb))
                 on conflict (repository_id, github_run_id, attempt) do nothing
                 returning id
                 """, rows -> rows.next() ? rows.getObject(1, UUID.class) : null,
                 UUID.randomUUID(), target.id(), work.runId(), work.attempt(), attempt.workflowId(),
                 attempt.headSha(), attempt.event(), attempt.status(), attempt.conclusion(), attempt.startedAt(),
-                serialize(attempt.analysis().criticalPath()), serialize(attempt.analysis().audit()));
+                serialize(attempt.analysis().criticalPath()), serialize(attempt.analysis().audit()),
+                serialize(attempt.dependencyScan()));
         if (attemptId == null) {
             finish(work, "completed", null, null);
             return;

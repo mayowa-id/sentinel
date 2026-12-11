@@ -2,6 +2,7 @@ package com.sentinelci.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sentinelci.analytics.DependencyScan;
 import com.sentinelci.analytics.WorkflowCriticalPath;
 import com.sentinelci.analytics.WorkflowAudit;
 import com.sentinelci.github.GitHubWorkflowIngestionStore.RepositoryTarget;
@@ -47,21 +48,24 @@ class GitHubWorkflowClient {
     private final ObjectMapper json;
     private final String clientId;
     private final PrivateKey privateKey;
+    private final OsvDependencyScanner scanner;
 
     @Autowired
     GitHubWorkflowClient(ObjectMapper json, @Value("${sentinel.github.client-id:}") String clientId,
-            @Value("${sentinel.github.private-key-file:}") String keyPath) {
-        this(createClient(), json, clientId, loadKey(keyPath));
+            @Value("${sentinel.github.private-key-file:}") String keyPath, OsvDependencyScanner scanner) {
+        this(createClient(), json, clientId, loadKey(keyPath), scanner);
         if (clientId.isBlank()) {
             throw new IllegalArgumentException("A GitHub App client ID is required for workflow ingestion");
         }
     }
 
-    GitHubWorkflowClient(RestClient http, ObjectMapper json, String clientId, PrivateKey privateKey) {
+    GitHubWorkflowClient(RestClient http, ObjectMapper json, String clientId, PrivateKey privateKey,
+            OsvDependencyScanner scanner) {
         this.http = http;
         this.json = json;
         this.clientId = clientId;
         this.privateKey = privateKey;
+        this.scanner = scanner;
     }
 
     Attempt fetch(Work work, RepositoryTarget target) {
@@ -86,13 +90,45 @@ class GitHubWorkflowClient {
             var jobs = jobs(token, name, work);
             return new Attempt(id(run, "workflow_id"), sha, event,
                     status, text(run, "conclusion"), time(run, "run_started_at"),
-                    jobs, analyzeWorkflow(work, name, run, event, sha, jobs));
+                    jobs, analyzeWorkflow(work, name, run, event, sha, jobs),
+                    scanDependencies(work, name, run, sha));
         } catch (RestClientResponseException response) {
             throw classify(response);
         } catch (RestClientException unavailable) {
             throw new Failure("github_transport", true, null);
         } catch (DateTimeParseException invalid) {
             throw malformed();
+        }
+    }
+
+    private DependencyScan scanDependencies(Work work, String[] name, JsonNode run, String sha) {
+        if (!scanner.enabled()) {
+            return DependencyScan.unavailable("scanner_disabled");
+        }
+        if (run.path("head_repository").path("id").asLong() != work.repositoryId()
+                || !sha.matches("[a-fA-F0-9]{40}")) {
+            return DependencyScan.unavailable("unverified_commit");
+        }
+        String token;
+        try {
+            token = installationToken(work, "contents");
+        } catch (RestClientException | Failure unavailable) {
+            return DependencyScan.unavailable("lockfile_unavailable");
+        }
+        try {
+            JsonNode file = get(token, "/repos/{owner}/{repo}/contents/package-lock.json?ref={sha}",
+                    name[0], name[1], sha);
+            String content = file.path("content").asText("");
+            if (!"file".equals(file.path("type").asText()) || !"package-lock.json".equals(file.path("path").asText())
+                    || !"base64".equals(file.path("encoding").asText()) || content.length() > 1_400_000) {
+                return DependencyScan.unavailable("unsupported_lockfile");
+            }
+            return scanner.scan(Base64.getDecoder().decode(content.replace("\n", "").replace("\r", "")));
+        } catch (RestClientResponseException response) {
+            return DependencyScan.unavailable(response.getStatusCode().value() == 404
+                    ? "lockfile_not_found" : "lockfile_unavailable");
+        } catch (RestClientException | Failure | IllegalArgumentException unavailable) {
+            return DependencyScan.unavailable("lockfile_unavailable");
         }
     }
 
@@ -299,7 +335,7 @@ class GitHubWorkflowClient {
     }
 
     record Attempt(long workflowId, String headSha, String event, String status, String conclusion,
-            OffsetDateTime startedAt, List<Job> jobs, WorkflowAnalysis analysis) {}
+            OffsetDateTime startedAt, List<Job> jobs, WorkflowAnalysis analysis, DependencyScan dependencyScan) {}
 
     record WorkflowAnalysis(WorkflowCriticalPath.Result criticalPath, WorkflowAudit.Result audit) {
         static WorkflowAnalysis unavailable(String reason) {

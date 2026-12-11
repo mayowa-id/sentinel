@@ -13,6 +13,9 @@ management:
       exposure:
         include: health
 sentinel:
+  osv:
+    image: ${SENTINEL_OSV_IMAGE:}
+    cache-directory: ${SENTINEL_OSV_CACHE_DIRECTORY:}
   github:
     webhook-secret: ${SENTINEL_GITHUB_WEBHOOK_SECRET:}
     client-id: ${SENTINEL_GITHUB_CLIENT_ID:}

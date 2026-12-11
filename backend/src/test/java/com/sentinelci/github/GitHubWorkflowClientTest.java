@@ -86,6 +86,8 @@ class GitHubWorkflowClientTest {
 
     private GitHubWorkflowClient client() throws Exception {
         var key = KeyPairGenerator.getInstance("RSA").generateKeyPair().getPrivate();
-        return new GitHubWorkflowClient(builder.build(), new ObjectMapper(), "fixture-client", key);
+        var json = new ObjectMapper();
+        return new GitHubWorkflowClient(builder.build(), json, "fixture-client", key,
+                new OsvDependencyScanner(json, "", ""));
     }
 }
