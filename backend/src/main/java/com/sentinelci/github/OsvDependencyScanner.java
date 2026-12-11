@@ -145,7 +145,7 @@ class OsvDependencyScanner {
                     if (!"npm".equals(pkg.path("ecosystem").asText())
                             || !name.matches("(@[A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]{1,214}")
                             || !version.matches("[0-9][A-Za-z0-9.+-]{0,127}")
-                            || !id.matches("[A-Z0-9][A-Z0-9-]{2,79}")) {
+                            || !id.matches("[A-Z0-9][A-Za-z0-9-]{2,79}")) {
                         partial = true;
                         continue;
                     }
