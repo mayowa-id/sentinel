@@ -42,6 +42,7 @@ class WorkflowHistoryStore {
                 )
                 select a.id as attempt_id, a.github_run_id, a.attempt, a.github_workflow_id,
                     a.head_sha, a.event, a.status, a.conclusion, a.started_at, a.critical_path, a.workflow_audit,
+                    a.dependency_scan,
                     j.github_job_id, j.name as job_name, j.status as job_status,
                     j.conclusion as job_conclusion, j.started_at as job_started_at, j.completed_at as job_completed_at
                 from authorized r left join recent a on a.repository_id = r.id
@@ -66,7 +67,8 @@ class WorkflowHistoryStore {
                                     rows.getString("head_sha"), rows.getString("event"), rows.getString("status"),
                                     conclusion, rows.getObject("started_at", OffsetDateTime.class),
                                     path, WorkflowRecommendation.forAttempt(conclusion, path),
-                                    audit(rows.getString("workflow_audit")), new ArrayList<>());
+                                    audit(rows.getString("workflow_audit")),
+                                    dependencyScan(rows.getString("dependency_scan")), new ArrayList<>());
                             attempts.add(current);
                         }
                         Long jobId = rows.getObject("github_job_id", Long.class);
@@ -105,10 +107,21 @@ class WorkflowHistoryStore {
         }
     }
 
+    private DependencyScan dependencyScan(String value) {
+        if (value == null) {
+            return DependencyScan.unavailable("not_collected");
+        }
+        try {
+            return json.readValue(value, DependencyScan.class);
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalStateException("Could not read dependency scan", invalid);
+        }
+    }
+
     record Attempt(UUID id, long githubRunId, int attempt, long githubWorkflowId, String headSha,
             String event, String status, String conclusion, OffsetDateTime startedAt,
             WorkflowCriticalPath.Result criticalPath, WorkflowRecommendation recommendation,
-            WorkflowAudit.Result workflowAudit, List<Job> jobs) {}
+            WorkflowAudit.Result workflowAudit, DependencyScan dependencyScan, List<Job> jobs) {}
 
     record Job(long githubJobId, String name, String status, String conclusion, OffsetDateTime startedAt,
             OffsetDateTime completedAt, Long durationMs) {}

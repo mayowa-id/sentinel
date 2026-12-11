@@ -23,6 +23,11 @@ type Attempt = {
     status: string;
     findings: { rule: string; location: string; guidance: string }[];
   };
+  dependencyScan?: {
+    status: string;
+    reason: string | null;
+    findings: { packageName: string; version: string; advisoryId: string; fixedVersions: string[] }[];
+  };
   recommendation: {
     kind: 'profile_critical_path_job';
     jobId: string;
@@ -158,6 +163,21 @@ function History({ repository }: { repository: Repository }) {
                         <code>{finding.location}</code> · {finding.guidance}
                       </li>
                     ))}</ul>}
+                </div>
+                <div className="critical-path">
+                  <strong>Dependency scan</strong>
+                  {attempt.dependencyScan?.status === 'scanned' && !attempt.dependencyScan.findings.length &&
+                    <p>No known vulnerabilities found in the scanned npm lockfile.</p>}
+                  {attempt.dependencyScan?.status !== 'scanned' && (
+                    <p>{attempt.dependencyScan?.status === 'partial' ? 'Partial results' : 'Scan unavailable'}
+                      {attempt.dependencyScan?.reason ? ` · ${attempt.dependencyScan.reason.replaceAll('_', ' ')}` : ''}</p>
+                  )}
+                  {!!attempt.dependencyScan?.findings.length && <ul>{attempt.dependencyScan.findings.map((finding) => (
+                    <li key={JSON.stringify(finding)}>
+                      <code>{finding.packageName}@{finding.version}</code> · {finding.advisoryId}
+                      {!!finding.fixedVersions.length && ` · Advisory fix versions: ${finding.fixedVersions.join(', ')}`}
+                    </li>
+                  ))}</ul>}
                 </div>
                 {attempt.jobs.length ? (
                   <table>

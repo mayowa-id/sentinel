@@ -101,3 +101,21 @@ For newly ingested push and manually dispatched runs, Sentinel can read a same-r
 Successful attempts with a timed critical path can include a `profile_critical_path_job` recommendation. It identifies the longest job on that path and reports the observed job time and modeled path duration. The recommendation uses one attempt as evidence and asks for comparisons across similar successful runs before making changes.
 
 New attempts with a verified workflow revision also show workflow security checks. Sentinel flags explicit `write-all` permissions and external actions or reusable workflows without a full commit pin. Container actions are checked for a SHA-256 digest. Older attempts and unavailable workflow definitions show an unavailable audit.
+
+### Offline npm dependency scan (WSL)
+
+The worker can scan a root `package-lock.json` at the attempt's exact commit. It needs Docker on the same host and GitHub Contents read. To enable it, pull an approved OSV-Scanner v2 release, select its repository digest, and preload the npm advisory snapshot:
+
+```bash
+read -rp 'Approved OSV-Scanner v2 tag: ' osv_version
+osv_tag="ghcr.io/google/osv-scanner:$osv_version"
+docker pull "$osv_tag"
+export SENTINEL_OSV_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' "$osv_tag")"
+export SENTINEL_OSV_CACHE_DIRECTORY="$HOME/.cache/sentinel-osv"
+mkdir -p "$SENTINEL_OSV_CACHE_DIRECTORY/osv-scalibr/npm"
+curl -fL https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip \
+  -o "$SENTINEL_OSV_CACHE_DIRECTORY/osv-scalibr/npm/all.zip"
+chmod a+r "$SENTINEL_OSV_CACHE_DIRECTORY/osv-scalibr/npm/all.zip"
+```
+
+Restart the worker in that terminal. Trigger a new run in an installed repository with a root npm lockfile. The attempt displays known findings from the local snapshot, its advisory fix versions, or the reason the scan was incomplete. Refresh the snapshot out of band. The container uses the lockfile and npm advisory archive as read-only mounts and runs offline. This opt-in adapter requires a trusted, locally available Docker daemon.

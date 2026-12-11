@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.sentinelci.analytics.DependencyScan;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -137,6 +138,7 @@ class GitHubWorkflowIngestionIntegrationTest {
         var step = new GitHubWorkflowClient.Step(1, "Validate", "completed", "success", null, null);
         var job = new GitHubWorkflowClient.Job(11, "CI", "completed", "success", null, null, List.of(step));
         return new GitHubWorkflowClient.Attempt(44, "fixture-sha", "push", "completed", "success",
-                null, List.of(job), GitHubWorkflowClient.WorkflowAnalysis.unavailable("fixture"));
+                null, List.of(job), GitHubWorkflowClient.WorkflowAnalysis.unavailable("fixture"),
+                DependencyScan.unavailable("scanner_disabled"));
     }
 }
