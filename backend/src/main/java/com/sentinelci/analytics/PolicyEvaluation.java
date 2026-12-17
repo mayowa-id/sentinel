@@ -8,18 +8,24 @@ public final class PolicyEvaluation {
     private PolicyEvaluation() {}
 
     public static Result evaluate(WorkflowAudit.Result workflow, DependencyScan dependencies) {
+        return evaluate(workflow, dependencies, RepositorySecurityPolicy.defaults());
+    }
+
+    public static Result evaluate(WorkflowAudit.Result workflow, DependencyScan dependencies,
+            RepositorySecurityPolicy policy) {
+        policy = policy == null ? RepositorySecurityPolicy.defaults() : policy;
         var violations = new ArrayList<Violation>();
         var incomplete = new ArrayList<String>();
 
-        if (workflow == null || !"scanned".equals(workflow.status())) {
+        if (policy.requireWorkflowAudit() && (workflow == null || !"scanned".equals(workflow.status()))) {
             incomplete.add("workflow_audit:" + reason(workflow == null ? null : workflow.reason()));
-        } else {
+        } else if (policy.failOnWorkflowFindings() && workflow != null && "scanned".equals(workflow.status())) {
             workflow.findings().forEach(f -> violations.add(new Violation("workflow_audit", f.rule(), f.location())));
         }
 
-        if (dependencies == null || !"scanned".equals(dependencies.status())) {
+        if (policy.requireDependencyScan() && (dependencies == null || !"scanned".equals(dependencies.status()))) {
             incomplete.add("dependency_scan:" + reason(dependencies == null ? null : dependencies.reason()));
-        } else {
+        } else if (policy.failOnDependencyFindings() && dependencies != null && "scanned".equals(dependencies.status())) {
             dependencies.findings().forEach(f -> violations.add(new Violation("dependency_scan", f.advisoryId(), f.packageName())));
         }
 
