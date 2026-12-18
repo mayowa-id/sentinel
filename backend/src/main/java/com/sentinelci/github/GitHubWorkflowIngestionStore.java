@@ -2,6 +2,10 @@ package com.sentinelci.github;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sentinelci.analytics.PolicyEvaluation;
+import com.sentinelci.analytics.RepositorySecurityPolicy;
+import com.sentinelci.analytics.WorkflowAudit;
+import com.sentinelci.analytics.DependencyScan;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -83,15 +87,16 @@ class GitHubWorkflowIngestionStore {
         UUID attemptId = jdbc.query("""
                 insert into workflow_run_attempt
                     (id, repository_id, github_run_id, attempt, github_workflow_id, head_sha, event,
-                        status, conclusion, started_at, critical_path, workflow_audit, dependency_scan)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), cast(? as jsonb))
+                        status, conclusion, started_at, critical_path, workflow_audit, dependency_scan, compliance)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), cast(? as jsonb), cast(? as jsonb))
                 on conflict (repository_id, github_run_id, attempt) do nothing
                 returning id
                 """, rows -> rows.next() ? rows.getObject(1, UUID.class) : null,
                 UUID.randomUUID(), target.id(), work.runId(), work.attempt(), attempt.workflowId(),
                 attempt.headSha(), attempt.event(), attempt.status(), attempt.conclusion(), attempt.startedAt(),
                 serialize(attempt.analysis().criticalPath()), serialize(attempt.analysis().audit()),
-                serialize(attempt.dependencyScan()));
+                serialize(attempt.dependencyScan()), serialize(PolicyEvaluation.evaluate(attempt.analysis().audit(),
+                        attempt.dependencyScan(), policy(target.id()))));
         if (attemptId == null) {
             finish(work, "completed", null, null);
             return;
@@ -123,6 +128,15 @@ class GitHubWorkflowIngestionStore {
         } catch (JsonProcessingException invalid) {
             throw new IllegalStateException("Could not encode workflow analysis", invalid);
         }
+    }
+
+    private RepositorySecurityPolicy policy(UUID repositoryId) {
+        return jdbc.query("""
+                select require_workflow_audit, require_dependency_scan,
+                    fail_on_workflow_findings, fail_on_dependency_findings
+                from repository_security_policy where repository_id = ?
+                """, rows -> rows.next() ? new RepositorySecurityPolicy(rows.getBoolean(1), rows.getBoolean(2),
+                rows.getBoolean(3), rows.getBoolean(4)) : RepositorySecurityPolicy.defaults(), repositoryId);
     }
 
     @Transactional
