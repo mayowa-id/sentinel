@@ -38,6 +38,11 @@ type Attempt = {
     reason: string | null;
     findings: { packageName: string; version: string; advisoryId: string; fixedVersions: string[] }[];
   };
+  compliance?: {
+    status: 'pass' | 'fail' | 'incomplete' | string;
+    violations: { source: string; rule: string; location: string }[];
+    incompleteEvidence: string[];
+  } | null;
   recommendation: {
     kind: 'profile_critical_path_job';
     jobId: string;
@@ -168,6 +173,18 @@ function History({ repository }: { repository: Repository }) {
                       Preserve its checks and dependencies.</p>
                   </div>
                 )}
+                <div className="critical-path">
+                  <strong>Policy compliance</strong>
+                  {!attempt.compliance ? <p>Compliance was not evaluated for this attempt.</p> : <>
+                    <p><Status value={attempt.compliance.status} /></p>
+                    {!!attempt.compliance.violations.length && <ul>{attempt.compliance.violations.map((violation) => (
+                      <li key={`${violation.source}:${violation.rule}:${violation.location}`}>
+                        <code>{violation.source}</code> Â· {violation.rule} Â· {violation.location}
+                      </li>
+                    ))}</ul>}
+                    {!!attempt.compliance.incompleteEvidence.length && <p>Missing evidence: {attempt.compliance.incompleteEvidence.join(', ')}</p>}
+                  </>}
+                </div>
                 <div className="critical-path">
                   <strong>Workflow security checks</strong>
                   {attempt.workflowAudit?.status !== 'scanned' ? <p>Audit unavailable for this attempt.</p>
