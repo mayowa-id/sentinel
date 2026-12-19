@@ -7,12 +7,14 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.sentinelci.github.GitHubOnboardingClient.Connection;
 import com.sentinelci.github.GitHubOnboardingClient.GrantedRepository;
 import com.sentinelci.analytics.WorkflowHistoryController;
+import com.sentinelci.analytics.RepositorySecurityPolicyController;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -137,6 +139,28 @@ class GitHubOnboardingIntegrationTest {
         mvc.perform(get(WorkflowHistoryController.REPOSITORIES).session(pending.session()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         mvc.perform(get(WorkflowHistoryController.PATH, workspace, repo).session(pending.session()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void policyEndpointEnforcesWorkspaceMembership() throws Exception {
+        when(github.verifyAndFetch(eq(INSTALLATION), eq("code"), anyString()))
+                .thenReturn(connection(List.of(new GrantedRepository(101, "sample/api", true))));
+        var pending = start();
+        complete(pending).andExpect(status().isOk());
+        UUID workspace = jdbc.queryForObject("select id from organization where github_account_id = 1234", UUID.class);
+        UUID repo = jdbc.queryForObject("select id from repository where organization_id = ?", UUID.class, workspace);
+        mvc.perform(get(RepositorySecurityPolicyController.PATH, workspace, repo).session(pending.session()))
+                .andExpect(status().isNotFound());
+        mvc.perform(put(RepositorySecurityPolicyController.PATH, workspace, repo).session(pending.session())
+                .contentType("application/json")
+                .content("{\"requireWorkflowAudit\":true,\"requireDependencyScan\":false,"
+                        + "\"failOnWorkflowFindings\":true,\"failOnDependencyFindings\":false}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.requireDependencyScan").value(false));
+        mvc.perform(get(RepositorySecurityPolicyController.PATH, workspace, repo).session(pending.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.failOnDependencyFindings").value(false));
+        jdbc.update("delete from membership where organization_id = ?", workspace);
+        mvc.perform(get(RepositorySecurityPolicyController.PATH, workspace, repo).session(pending.session()))
                 .andExpect(status().isNotFound());
     }
 
