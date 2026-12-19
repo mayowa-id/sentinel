@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -152,7 +153,7 @@ class GitHubOnboardingIntegrationTest {
         UUID repo = jdbc.queryForObject("select id from repository where organization_id = ?", UUID.class, workspace);
         mvc.perform(get(RepositorySecurityPolicyController.PATH, workspace, repo).session(pending.session()))
                 .andExpect(status().isOk());
-        mvc.perform(put(RepositorySecurityPolicyController.PATH, workspace, repo).session(pending.session())
+        mvc.perform(put(RepositorySecurityPolicyController.PATH, workspace, repo).with(csrf()).session(pending.session())
                 .contentType("application/json")
                 .content("{\"requireWorkflowAudit\":true,\"requireDependencyScan\":false,"
                         + "\"failOnWorkflowFindings\":true,\"failOnDependencyFindings\":false}"))
