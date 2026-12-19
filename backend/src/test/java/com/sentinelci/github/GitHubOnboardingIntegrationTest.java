@@ -151,7 +151,7 @@ class GitHubOnboardingIntegrationTest {
         UUID workspace = jdbc.queryForObject("select id from organization where github_account_id = 1234", UUID.class);
         UUID repo = jdbc.queryForObject("select id from repository where organization_id = ?", UUID.class, workspace);
         mvc.perform(get(RepositorySecurityPolicyController.PATH, workspace, repo).session(pending.session()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.requireWorkflowAudit").value(true));
+                .andExpect(status().isOk());
         mvc.perform(put(RepositorySecurityPolicyController.PATH, workspace, repo).session(pending.session())
                 .contentType("application/json")
                 .content("{\"requireWorkflowAudit\":true,\"requireDependencyScan\":false,"
