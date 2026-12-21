@@ -57,6 +57,7 @@ type Attempt = {
     jobs: { id: string; name: string; durationMs: number }[];
   };
 };
+type ComplianceSummary = { total: number; passed: number; failed: number; incomplete: number };
 type Result<T> = { data: T } | { error: number };
 
 function useApi<T>(path: string, revision = 0) {
@@ -125,6 +126,9 @@ function History({ repository }: { repository: Repository }) {
   const findings = useApi<DependencyFinding[]>(
     `/api/v1/orgs/${repository.organizationId}/repos/${repository.id}/findings`, revision,
   );
+  const compliance = useApi<ComplianceSummary>(
+    `/api/v1/orgs/${repository.organizationId}/repos/${repository.id}/compliance`, revision,
+  );
 
   return (
     <>
@@ -133,6 +137,11 @@ function History({ repository }: { repository: Repository }) {
         <div><h2 id="runs-title">Recent runs</h2><p>{repository.fullName} · Latest 20 attempts</p></div>
         <button type="button" onClick={() => refresh((value) => value + 1)}>Refresh</button>
       </div>
+      {compliance && 'data' in compliance && <div className="critical-path">
+        <strong>Compliance summary</strong>
+        <p>{compliance.data.passed} passed · {compliance.data.failed} failed · {compliance.data.incomplete} incomplete
+          {' · '}{compliance.data.total} total attempts</p>
+      </div>}
       {!result && <p role="status" className="message">Loading workflow runs…</p>}
       {result && 'error' in result && (
         <p role="alert" className="message">{result.error === 401

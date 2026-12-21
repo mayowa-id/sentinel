@@ -67,13 +67,14 @@ class WorkflowHistoryStore {
     record DependencyFinding(long githubWorkflowId, String branch, String packageName, String version,
             String advisoryId, long lastSeenRunId, int lastSeenAttempt, String status) {}
 
-    List<Attempt> recent(UUID userId, UUID organizationId, UUID repositoryId, int limit) {
+    List<Attempt> recent(UUID userId, UUID organizationId, UUID repositoryId, int limit, String complianceStatus) {
         return jdbc.query("""
                 with authorized as (
                     select r.id from repository r join membership m on m.organization_id = r.organization_id
                     where r.id = ? and r.organization_id = ? and m.user_id = ? and r.github_accessible
                 ), recent as (
                     select a.* from workflow_run_attempt a join authorized r on r.id = a.repository_id
+                    where (cast(? as text) is null or a.compliance->>'status' = cast(? as text))
                     order by a.started_at desc nulls last, a.id desc limit ?
                 )
                 select a.id as attempt_id, a.github_run_id, a.attempt, a.github_workflow_id,
@@ -119,8 +120,24 @@ class WorkflowHistoryStore {
                         }
                     } while (rows.next());
                     return attempts;
-                }, repositoryId, organizationId, userId, limit);
+                }, repositoryId, organizationId, userId, complianceStatus, complianceStatus, limit);
     }
+
+    ComplianceSummary complianceSummary(UUID userId, UUID organizationId, UUID repositoryId) {
+        var rows = jdbc.query("""
+                select count(*) filter (where a.compliance->>'status' = 'pass') as passed,
+                    count(*) filter (where a.compliance->>'status' = 'fail') as failed,
+                    count(*) filter (where a.compliance->>'status' = 'incomplete') as incomplete,
+                    count(a.id) as total
+                from repository r join membership m on m.organization_id = r.organization_id and m.user_id = ?
+                left join workflow_run_attempt a on a.repository_id = r.id
+                where r.id = ? and r.organization_id = ? and r.github_accessible
+                """, (row, i) -> new ComplianceSummary(row.getLong("total"), row.getLong("passed"),
+                row.getLong("failed"), row.getLong("incomplete")), userId, repositoryId, organizationId);
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    record ComplianceSummary(long total, long passed, long failed, long incomplete) {}
 
     private WorkflowCriticalPath.Result criticalPath(String value) {
         if (value == null) {

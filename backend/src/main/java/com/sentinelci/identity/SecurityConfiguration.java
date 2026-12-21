@@ -32,6 +32,7 @@ class SecurityConfiguration {
         var analytics = new OrRequestMatcher(paths.matcher(HttpMethod.GET, WorkflowHistoryController.PATH),
                 paths.matcher(HttpMethod.GET, WorkflowHistoryController.REPOSITORIES),
                 paths.matcher(HttpMethod.GET, WorkflowHistoryController.FINDINGS),
+                paths.matcher(HttpMethod.GET, WorkflowHistoryController.COMPLIANCE),
                 paths.matcher(HttpMethod.GET, RepositorySecurityPolicyController.PATH),
                 paths.matcher(HttpMethod.PUT, RepositorySecurityPolicyController.PATH));
         return http
