@@ -122,6 +122,22 @@ class WorkflowHistoryStore {
                 }, repositoryId, organizationId, userId, limit);
     }
 
+    ComplianceSummary complianceSummary(UUID userId, UUID organizationId, UUID repositoryId) {
+        var rows = jdbc.query("""
+                select count(*) filter (where a.compliance->>'status' = 'pass') as passed,
+                    count(*) filter (where a.compliance->>'status' = 'fail') as failed,
+                    count(*) filter (where a.compliance->>'status' = 'incomplete') as incomplete,
+                    count(a.id) as total
+                from repository r join membership m on m.organization_id = r.organization_id and m.user_id = ?
+                left join workflow_run_attempt a on a.repository_id = r.id
+                where r.id = ? and r.organization_id = ? and r.github_accessible
+                """, (row, i) -> new ComplianceSummary(row.getLong("total"), row.getLong("passed"),
+                row.getLong("failed"), row.getLong("incomplete")), userId, repositoryId, organizationId);
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    record ComplianceSummary(long total, long passed, long failed, long incomplete) {}
+
     private WorkflowCriticalPath.Result criticalPath(String value) {
         if (value == null) {
             return WorkflowCriticalPath.Result.unavailable("not_collected");
