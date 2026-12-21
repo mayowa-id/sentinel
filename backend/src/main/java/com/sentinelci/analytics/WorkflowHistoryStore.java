@@ -67,13 +67,14 @@ class WorkflowHistoryStore {
     record DependencyFinding(long githubWorkflowId, String branch, String packageName, String version,
             String advisoryId, long lastSeenRunId, int lastSeenAttempt, String status) {}
 
-    List<Attempt> recent(UUID userId, UUID organizationId, UUID repositoryId, int limit) {
+    List<Attempt> recent(UUID userId, UUID organizationId, UUID repositoryId, int limit, String complianceStatus) {
         return jdbc.query("""
                 with authorized as (
                     select r.id from repository r join membership m on m.organization_id = r.organization_id
                     where r.id = ? and r.organization_id = ? and m.user_id = ? and r.github_accessible
                 ), recent as (
                     select a.* from workflow_run_attempt a join authorized r on r.id = a.repository_id
+                    where (? is null or a.compliance->>'status' = ?)
                     order by a.started_at desc nulls last, a.id desc limit ?
                 )
                 select a.id as attempt_id, a.github_run_id, a.attempt, a.github_workflow_id,
@@ -119,7 +120,7 @@ class WorkflowHistoryStore {
                         }
                     } while (rows.next());
                     return attempts;
-                }, repositoryId, organizationId, userId, limit);
+                }, repositoryId, organizationId, userId, complianceStatus, complianceStatus, limit);
     }
 
     ComplianceSummary complianceSummary(UUID userId, UUID organizationId, UUID repositoryId) {

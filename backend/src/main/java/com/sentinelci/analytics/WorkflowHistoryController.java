@@ -47,14 +47,18 @@ public class WorkflowHistoryController {
 
     @GetMapping(PATH)
     ResponseEntity<List<WorkflowHistoryStore.Attempt>> recent(@AuthenticationPrincipal UUID userId,
-            @PathVariable UUID orgId, @PathVariable UUID repoId, @RequestParam(defaultValue = "20") int limit) {
+            @PathVariable UUID orgId, @PathVariable UUID repoId, @RequestParam(defaultValue = "20") int limit,
+            @RequestParam(required = false) String compliance) {
         if (userId == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }
         if (limit < 1 || limit > 50) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Limit must be between 1 and 50");
         }
-        var attempts = store.recent(userId, orgId, repoId, limit);
+        if (compliance != null && !List.of("pass", "fail", "incomplete").contains(compliance)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid compliance status");
+        }
+        var attempts = store.recent(userId, orgId, repoId, limit, compliance);
         if (attempts == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
