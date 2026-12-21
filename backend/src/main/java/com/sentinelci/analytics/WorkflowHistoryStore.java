@@ -74,7 +74,7 @@ class WorkflowHistoryStore {
                     where r.id = ? and r.organization_id = ? and m.user_id = ? and r.github_accessible
                 ), recent as (
                     select a.* from workflow_run_attempt a join authorized r on r.id = a.repository_id
-                    where (? is null or a.compliance->>'status' = ?)
+                    where (cast(? as text) is null or a.compliance->>'status' = cast(? as text))
                     order by a.started_at desc nulls last, a.id desc limit ?
                 )
                 select a.id as attempt_id, a.github_run_id, a.attempt, a.github_workflow_id,
