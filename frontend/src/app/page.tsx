@@ -58,6 +58,7 @@ type Attempt = {
   };
 };
 type ComplianceSummary = { total: number; passed: number; failed: number; incomplete: number };
+type RepositoryCompliance = ComplianceSummary & { repositoryId: string; fullName: string };
 type Result<T> = { data: T } | { error: number };
 
 function useApi<T>(path: string, revision = 0) {
@@ -129,9 +130,19 @@ function History({ repository }: { repository: Repository }) {
   const compliance = useApi<ComplianceSummary>(
     `/api/v1/orgs/${repository.organizationId}/repos/${repository.id}/compliance`, revision,
   );
+  const organizationCompliance = useApi<RepositoryCompliance[]>(
+    `/api/v1/orgs/${repository.organizationId}/compliance`, revision,
+  );
 
   return (
     <>
+    {organizationCompliance && 'data' in organizationCompliance && <section className="panel" aria-labelledby="org-compliance-title">
+      <div className="section-header"><div><h2 id="org-compliance-title">Organization compliance</h2>
+        <p>Repositories ranked by failed and incomplete attempts</p></div></div>
+      <table><caption>Compliance by repository</caption><thead><tr><th>Repository</th><th>Passed</th><th>Failed</th><th>Incomplete</th></tr></thead>
+        <tbody>{organizationCompliance.data.map((item) => <tr key={item.repositoryId}><td>{item.fullName}</td>
+          <td>{item.passed}</td><td>{item.failed}</td><td>{item.incomplete}</td></tr>)}</tbody></table>
+    </section>}
     <section className="panel history" aria-labelledby="runs-title">
       <div className="section-header">
         <div><h2 id="runs-title">Recent runs</h2><p>{repository.fullName} · Latest 20 attempts</p></div>

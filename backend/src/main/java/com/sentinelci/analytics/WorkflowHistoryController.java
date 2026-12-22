@@ -18,6 +18,7 @@ public class WorkflowHistoryController {
     public static final String REPOSITORIES = "/api/v1/repositories";
     public static final String FINDINGS = "/api/v1/orgs/{orgId}/repos/{repoId}/findings";
     public static final String COMPLIANCE = "/api/v1/orgs/{orgId}/repos/{repoId}/compliance";
+    public static final String ORGANIZATION_COMPLIANCE = "/api/v1/orgs/{orgId}/compliance";
     private final WorkflowHistoryStore store;
 
     WorkflowHistoryController(WorkflowHistoryStore store) {
@@ -72,5 +73,13 @@ public class WorkflowHistoryController {
         var summary = store.complianceSummary(userId, orgId, repoId);
         if (summary == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(summary);
+    }
+
+    @GetMapping(ORGANIZATION_COMPLIANCE)
+    ResponseEntity<List<WorkflowHistoryStore.RepositoryCompliance>> organizationCompliance(
+            @AuthenticationPrincipal UUID userId, @PathVariable UUID orgId) {
+        if (userId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(store.organizationCompliance(userId, orgId));
     }
 }
