@@ -59,6 +59,7 @@ type Attempt = {
 };
 type ComplianceSummary = { total: number; passed: number; failed: number; incomplete: number };
 type RepositoryCompliance = ComplianceSummary & { repositoryId: string; fullName: string };
+type ComplianceTrend = { day: string; passed: number; failed: number; incomplete: number };
 type Result<T> = { data: T } | { error: number };
 
 function useApi<T>(path: string, revision = 0) {
@@ -133,6 +134,9 @@ function History({ repository }: { repository: Repository }) {
   const organizationCompliance = useApi<RepositoryCompliance[]>(
     `/api/v1/orgs/${repository.organizationId}/compliance`, revision,
   );
+  const trend = useApi<ComplianceTrend[]>(
+    `/api/v1/orgs/${repository.organizationId}/repos/${repository.id}/compliance/trend`, revision,
+  );
 
   return (
     <>
@@ -152,6 +156,11 @@ function History({ repository }: { repository: Repository }) {
         <strong>Compliance summary</strong>
         <p>{compliance.data.passed} passed · {compliance.data.failed} failed · {compliance.data.incomplete} incomplete
           {' · '}{compliance.data.total} total attempts</p>
+      </div>}
+      {trend && 'data' in trend && <div className="critical-path"><strong>Compliance trend</strong>
+        {trend.data.length ? <table><caption>Daily compliance results</caption><thead><tr><th>Date</th><th>Passed</th><th>Failed</th><th>Incomplete</th></tr></thead>
+          <tbody>{trend.data.map((day) => <tr key={day.day}><td>{day.day}</td><td>{day.passed}</td><td>{day.failed}</td><td>{day.incomplete}</td></tr>)}</tbody></table>
+          : <p>No compliance history is available yet.</p>}
       </div>}
       {!result && <p role="status" className="message">Loading workflow runs…</p>}
       {result && 'error' in result && (

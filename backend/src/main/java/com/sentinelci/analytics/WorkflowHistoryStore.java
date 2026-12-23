@@ -159,6 +159,24 @@ class WorkflowHistoryStore {
     record RepositoryCompliance(UUID repositoryId, String fullName, long total, long passed, long failed,
             long incomplete) {}
 
+    List<ComplianceTrend> complianceTrend(UUID userId, UUID organizationId, UUID repositoryId, int days) {
+        return jdbc.query("""
+                select a.started_at::date as day,
+                    count(*) filter (where a.compliance->>'status' = 'pass') as passed,
+                    count(*) filter (where a.compliance->>'status' = 'fail') as failed,
+                    count(*) filter (where a.compliance->>'status' = 'incomplete') as incomplete
+                from repository r join membership m on m.organization_id = r.organization_id and m.user_id = ?
+                join workflow_run_attempt a on a.repository_id = r.id
+                where r.id = ? and r.organization_id = ? and r.github_accessible
+                    and a.started_at >= now() - (? * interval '1 day')
+                group by a.started_at::date order by day
+                """, (row, i) -> new ComplianceTrend(row.getObject("day", java.time.LocalDate.class),
+                row.getLong("passed"), row.getLong("failed"), row.getLong("incomplete")),
+                userId, repositoryId, organizationId, days);
+    }
+
+    record ComplianceTrend(java.time.LocalDate day, long passed, long failed, long incomplete) {}
+
     private WorkflowCriticalPath.Result criticalPath(String value) {
         if (value == null) {
             return WorkflowCriticalPath.Result.unavailable("not_collected");
