@@ -60,6 +60,7 @@ type Attempt = {
 type ComplianceSummary = { total: number; passed: number; failed: number; incomplete: number };
 type RepositoryCompliance = ComplianceSummary & { repositoryId: string; fullName: string };
 type ComplianceTrend = { day: string; passed: number; failed: number; incomplete: number };
+type ComplianceAlert = { id: string; repository: string; status: string; createdAt: string };
 type Result<T> = { data: T } | { error: number };
 
 function useApi<T>(path: string, revision = 0) {
@@ -137,9 +138,15 @@ function History({ repository }: { repository: Repository }) {
   const trend = useApi<ComplianceTrend[]>(
     `/api/v1/orgs/${repository.organizationId}/repos/${repository.id}/compliance/trend`, revision,
   );
+  const alerts = useApi<ComplianceAlert[]>(`/api/v1/orgs/${repository.organizationId}/compliance/alerts`, revision);
 
   return (
     <>
+    {alerts && 'data' in alerts && alerts.data.length > 0 && <section className="panel" aria-labelledby="alerts-title">
+      <h2 id="alerts-title">Compliance alerts</h2>
+      <ul>{alerts.data.map((alert) => <li key={alert.id}><Status value={alert.status} /> {alert.repository}
+        {' · '}{dateFormat.format(new Date(alert.createdAt))}</li>)}</ul>
+    </section>}
     {organizationCompliance && 'data' in organizationCompliance && <section className="panel" aria-labelledby="org-compliance-title">
       <div className="section-header"><div><h2 id="org-compliance-title">Organization compliance</h2>
         <p>Repositories ranked by failed and incomplete attempts</p></div></div>

@@ -177,6 +177,22 @@ class WorkflowHistoryStore {
 
     record ComplianceTrend(java.time.LocalDate day, long passed, long failed, long incomplete) {}
 
+    List<ComplianceAlert> alerts(UUID userId, UUID organizationId, int limit) {
+        return jdbc.query("""
+                select a.id, a.repository_id, r.github_full_name, a.attempt_id, a.status, a.created_at
+                from compliance_alert a join repository r on r.id = a.repository_id
+                join membership m on m.organization_id = a.organization_id and m.user_id = ?
+                where a.organization_id = ? and a.acknowledged_at is null
+                order by a.created_at desc limit ?
+                """, (row, i) -> new ComplianceAlert(row.getObject("id", UUID.class),
+                row.getObject("repository_id", UUID.class), row.getString("github_full_name"),
+                row.getObject("attempt_id", UUID.class), row.getString("status"),
+                row.getObject("created_at", java.time.OffsetDateTime.class)), userId, organizationId, limit);
+    }
+
+    record ComplianceAlert(UUID id, UUID repositoryId, String repository, UUID attemptId, String status,
+            java.time.OffsetDateTime createdAt) {}
+
     private WorkflowCriticalPath.Result criticalPath(String value) {
         if (value == null) {
             return WorkflowCriticalPath.Result.unavailable("not_collected");

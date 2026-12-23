@@ -35,6 +35,7 @@ class SecurityConfiguration {
                 paths.matcher(HttpMethod.GET, WorkflowHistoryController.COMPLIANCE),
                 paths.matcher(HttpMethod.GET, WorkflowHistoryController.ORGANIZATION_COMPLIANCE),
                 paths.matcher(HttpMethod.GET, WorkflowHistoryController.COMPLIANCE_TREND),
+                paths.matcher(HttpMethod.GET, WorkflowHistoryController.ALERTS),
                 paths.matcher(HttpMethod.GET, RepositorySecurityPolicyController.PATH),
                 paths.matcher(HttpMethod.PUT, RepositorySecurityPolicyController.PATH));
         return http

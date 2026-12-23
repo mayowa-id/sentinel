@@ -20,6 +20,7 @@ public class WorkflowHistoryController {
     public static final String COMPLIANCE = "/api/v1/orgs/{orgId}/repos/{repoId}/compliance";
     public static final String ORGANIZATION_COMPLIANCE = "/api/v1/orgs/{orgId}/compliance";
     public static final String COMPLIANCE_TREND = "/api/v1/orgs/{orgId}/repos/{repoId}/compliance/trend";
+    public static final String ALERTS = "/api/v1/orgs/{orgId}/compliance/alerts";
     private final WorkflowHistoryStore store;
 
     WorkflowHistoryController(WorkflowHistoryStore store) {
@@ -92,5 +93,13 @@ public class WorkflowHistoryController {
         if (days < 1 || days > 365) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Days must be between 1 and 365");
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(store.complianceTrend(userId, orgId, repoId, days));
+    }
+
+    @GetMapping(ALERTS)
+    ResponseEntity<List<WorkflowHistoryStore.ComplianceAlert>> alerts(@AuthenticationPrincipal UUID userId,
+            @PathVariable UUID orgId, @RequestParam(defaultValue = "50") int limit) {
+        if (userId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        if (limit < 1 || limit > 100) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Limit must be between 1 and 100");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(store.alerts(userId, orgId, limit));
     }
 }

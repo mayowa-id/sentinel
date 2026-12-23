@@ -101,6 +101,13 @@ class GitHubWorkflowIngestionStore {
             finish(work, "completed", null, null);
             return;
         }
+        jdbc.update("""
+                insert into compliance_alert (id, organization_id, repository_id, attempt_id, status)
+                select ?, r.organization_id, r.id, ?, a.compliance->>'status'
+                from repository r join workflow_run_attempt a on a.id = ?
+                where r.id = ? and a.compliance->>'status' in ('fail', 'incomplete')
+                on conflict (attempt_id) do nothing
+                """, UUID.randomUUID(), attemptId, attemptId, target.id());
         for (var job : attempt.jobs()) {
             UUID jobId = UUID.randomUUID();
             jdbc.update("""
