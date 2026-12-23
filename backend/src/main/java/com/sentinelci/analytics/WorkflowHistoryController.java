@@ -18,6 +18,8 @@ public class WorkflowHistoryController {
     public static final String REPOSITORIES = "/api/v1/repositories";
     public static final String FINDINGS = "/api/v1/orgs/{orgId}/repos/{repoId}/findings";
     public static final String COMPLIANCE = "/api/v1/orgs/{orgId}/repos/{repoId}/compliance";
+    public static final String ORGANIZATION_COMPLIANCE = "/api/v1/orgs/{orgId}/compliance";
+    public static final String COMPLIANCE_TREND = "/api/v1/orgs/{orgId}/repos/{repoId}/compliance/trend";
     private final WorkflowHistoryStore store;
 
     WorkflowHistoryController(WorkflowHistoryStore store) {
@@ -72,5 +74,23 @@ public class WorkflowHistoryController {
         var summary = store.complianceSummary(userId, orgId, repoId);
         if (summary == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(summary);
+    }
+
+    @GetMapping(ORGANIZATION_COMPLIANCE)
+    ResponseEntity<List<WorkflowHistoryStore.RepositoryCompliance>> organizationCompliance(
+            @AuthenticationPrincipal UUID userId, @PathVariable UUID orgId) {
+        if (userId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(store.organizationCompliance(userId, orgId));
+    }
+
+    @GetMapping(COMPLIANCE_TREND)
+    ResponseEntity<List<WorkflowHistoryStore.ComplianceTrend>> complianceTrend(@AuthenticationPrincipal UUID userId,
+            @PathVariable UUID orgId, @PathVariable UUID repoId,
+            @RequestParam(defaultValue = "30") int days) {
+        if (userId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        if (days < 1 || days > 365) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Days must be between 1 and 365");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(store.complianceTrend(userId, orgId, repoId, days));
     }
 }
